@@ -157,11 +157,11 @@ def _evaluate_csv_single_pass(
         t_rule_ms = (time.perf_counter() - t_rule_0) * 1000.0
 
         t_ml_0 = time.perf_counter()
-        ml_res = ml_classifier_service.predict(prep["normalized_text"], include_explanation=False)
+        ml_res = ml_classifier_service.predict(raw_text, include_explanation=False)
         t_ml_nolime_ms = (time.perf_counter() - t_ml_0) * 1000.0
 
         # Measure LIME explanation step separately in the same single pass
-        processed_text = preprocess_for_ml(prep["normalized_text"])
+        processed_text = preprocess_for_ml(raw_text)
         t_exp_0 = time.perf_counter()
         exp_res = FeatureExplainer.explain_with_metadata(
             text=processed_text,

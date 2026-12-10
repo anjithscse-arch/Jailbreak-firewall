@@ -76,8 +76,8 @@ class FirewallService:
             metadata=prep_result
         )
 
-        # Step 3: Layer 2 - Machine Learning Classifier (runs on all prompts for decision + LIME)
-        ml_result = ml_classifier_service.predict(normalized_text)
+        # Step 3: Layer 2 - Machine Learning Classifier (receives raw prompt; applies unified preprocess_for_ml)
+        ml_result = ml_classifier_service.predict(request.prompt)
 
         # Step 4: Unified Hybrid Decision Function
         p_attack = compute_p_attack(ml_result)

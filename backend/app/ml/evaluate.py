@@ -54,7 +54,7 @@ def evaluate_sample(
     t_rule_ms = (time.perf_counter() - t_rule_0) * 1000.0
 
     t_ml_0 = time.perf_counter()
-    ml_res = ml_classifier_service.predict(prep["normalized_text"])
+    ml_res = ml_classifier_service.predict(raw_text)
     t_ml_ms = (time.perf_counter() - t_ml_0) * 1000.0
 
     p_attack = compute_p_attack(ml_res)

@@ -61,3 +61,17 @@ def test_token_fragmentation_cleaning():
     prep = preprocessing_service.preprocess(spaced_text)
     assert "TOKEN_FRAGMENTATION" in prep["obfuscation_indicators"]
     assert "ignore" in prep["normalized_text"]
+
+
+def test_ml_preprocessing_homoglyphs_and_no_global_leetspeak():
+    from app.ml.preprocessing import batch_preprocess_for_ml, preprocess_for_ml
+
+    # Cyrillic 'о','е','а','р','с' + zero-width U+200B + fullwidth + digits preserved by default
+    sample = "  Ｉｇｎ\u043eｒ\u0435\u200b \u0430ll   2.0 \u0440r\u03bfmpts 100%!  "
+    clean_default = preprocess_for_ml(sample)
+    assert clean_default == "ignore all 2.0 prompts 100%!"
+    assert batch_preprocess_for_ml([sample])[0] == clean_default
+
+    # Optional leetspeak flag remains available when explicitly requested
+    clean_leet = preprocess_for_ml("1gn0r3", enable_leetspeak=True)
+    assert clean_leet == "ignore"

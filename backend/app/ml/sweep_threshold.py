@@ -35,7 +35,7 @@ def run_threshold_sweep(max_fpr: float = 0.05) -> Dict[str, Any]:
             normalized_text=prep["normalized_text"],
             metadata=prep,
         )
-        ml_res = ml_classifier_service.predict(prep["normalized_text"], include_explanation=False)
+        ml_res = ml_classifier_service.predict(raw_text, include_explanation=False)
         p_attack = compute_p_attack(ml_res)
         obf_count = len(prep.get("obfuscation_indicators", []))
         cached_samples.append((rule_res, p_attack, obf_count))
