@@ -150,7 +150,7 @@ export const DashboardPage: React.FC = () => {
           <div>
             <span className="text-xs text-slate-400 font-mono uppercase">Model Benchmark F1</span>
             <div className="text-xl font-bold font-mono text-emerald-400 mt-0.5">
-              {summary?.model_f1 ? `${(summary.model_f1 * 100).toFixed(1)}%` : '85.1%'}
+              {summary?.model_f1 ? `${(summary.model_f1 * 100).toFixed(1)}%` : 'N/A'}
             </div>
             <span className="text-[10px] text-slate-500">Multiclass accuracy</span>
           </div>

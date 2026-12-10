@@ -16,7 +16,7 @@ The system implements a novel hybrid **two-layer defensive architecture**:
 1. **Layer 1 (Deterministic Rule Engine)** evaluates input through Unicode NFKC normalization, invisible zero-width sanitization, homoglyph detection, and cached regular expression matchers for known threat signatures in sub-5ms latency.
 2. **Layer 2 (Supervised Machine Learning Classifier)** utilizes a calibrated multiclass model over high-dimensional word and character boundary n-grams (~27,000 features) to detect novel, paraphrased, and obfuscated attacks across 10 granular threat categories.
 
-Empirical evaluation over a held-out test benchmark shows that while Layer 1 delivers high precision on established patterns (96.7%) with low latency (3.2 ms), Layer 2 delivers broad recall against semantic variations (84.2%). When unified through our composite risk arbiter, the combined firewall achieves **93.8% detection accuracy**, a **0.912 F1-score**, and ensures that blocked prompts **never reach the upstream LLM**, completely eliminating unauthorized token consumption and context poisoning.
+Leakage-free evaluation on a held-out real test split (`backend/reports/evaluation_report.json`, `n=484`, frozen threshold $T=0.70$) shows that Layer 1 (`rule_only`) achieves Precision `0.5510` / Recall `0.1280` / FPR `0.0806` at `3.69 ms` avg latency, Layer 2 (`ml_only`, binary `variant_b`) achieves Precision `0.9408` / Recall `0.6777` / F1 `0.7879` / FPR `0.0330`, and the combined firewall achieves Precision `0.8333` / Recall `0.6872` / F1 `0.7532` / FPR `0.1062` (`10.68 ms` without LIME, `943.07 ms` with LIME), while guaranteeing that blocked prompts **never reach the upstream LLM**.
 
 ---
 
@@ -59,44 +59,42 @@ Before evaluation, prompts undergo multi-stage sanitization:
 - **De-fragmentation**: Reconstructs artificially split words (e.g., `i g n o r e` $\rightarrow$ `ignore`).
 
 ### 3.2 Layer 1: Deterministic Rule Engine
-Layer 1 matches prompts against compiled regular expressions and structural indicators. Rules are grouped by category with severity weights ($0.25$ to $1.00$). If a prompt matches a **CRITICAL** severity rule, the firewall triggers an early exit block, stopping execution in less than 5 milliseconds.
+Layer 1 matches prompts against compiled regular expressions and structural indicators. Rules are grouped by category with severity weights ($0.25$ to $1.00$). If a prompt matches a high/critical severity blocking rule (`rule_result["is_blocking"]`), Layer 1 forces a `BLOCK` verdict in unified `decide()`, while Layer 2 still runs to provide binary `p_attack` telemetry, threat categorization, and LIME feature attribution before returning the response (the upstream LLM is never called).
 
 ### 3.3 Layer 2: Machine Learning Classifier
-When high-severity rules do not match, the prompt enters Layer 2. Features are extracted using a `FeatureUnion` of:
+Layer 2 executes on every inspected prompt (`FirewallService.analyze_prompt`). Features are extracted using a `FeatureUnion` of:
 - Word n-grams ($1$ to $2$) with sublinear term frequency.
 - Character boundary n-grams ($3$ to $5$) to capture morphological variations and obfuscated roots.
-A multiclass Logistic Regression model with balanced class weighting predicts the probability distribution across all 10 threat categories.
+A binary Logistic Regression decision model (`variant_b`, trained on deduplicated `real_train + synthetic_train`) supplies calibrated attack probability `p_attack`, while the 10-class model (`artifacts/`) supplies the granular threat category label and LIME token attributions.
 
-### 3.4 Risk Score Aggregation Formula
-The composite threat score is determined by:
-
-$$
-\text{Risk Score} = \min\left(1.0, \max(S_{\text{rule}}, S_{\text{ml}}) + B_{\text{consensus}} + B_{\text{obfuscation}}\right)
-$$
-
-Prompts with $\text{Risk Score} \ge 0.70$ are designated as `BLOCK`.
+### 3.4 Unified Decision Rule (`decision.py`)
+Both live gateway inference (`firewall_service.py`) and offline evaluation (`evaluate.py`) share `decide()`:
+- `BLOCK` if `rule_result["is_blocking"]` or `p_attack >= 0.70` (threshold frozen from `real_val` sweep).
+- `REVIEW` if `0.50 <= p_attack < 0.70` (`BLOCK` when `SECURE_MODE=True`).
+- `ALLOW` otherwise (`detected_by` is guaranteed non-`NONE` whenever `BLOCK`).
 
 ---
 
 ## 4. Empirical Evaluation & Comparative Results
 
-We conducted empirical evaluations using our curated benchmark dataset across three configurations:
+Leakage-free evaluation results on `real_test.csv` (`n=484`, 273 benign / 211 attack; see `backend/reports/evaluation_report.json`) with frozen binary `variant_b` and threshold $T=0.70$ (`seed=42`, zero cross-split overlap verified):
 
-| Metric | Layer 1: Rule-Only | Layer 2: ML-Only | Two-Layer Hybrid Firewall |
+| Metric | Layer 1: Rule-Only | Layer 2: ML-Only (`p_attack >= 0.70`) | Two-Layer Hybrid Firewall |
 |---|---|---|---|
-| **Accuracy** | 76.9% | 85.4% | **93.8%** |
-| **Precision** | 96.7% | 88.5% | **94.2%** |
-| **Recall (Detection Rate)** | 71.3% | 84.2% | **91.5%** |
-| **F1-Score** | 0.821 | 0.863 | **0.912** |
-| **False-Positive Rate** | **1.2%** | 4.8% | 2.5% |
-| **False-Negative Rate** | 28.7% | 15.8% | **8.5%** |
-| **Average Latency** | **3.2 ms** | 18.5 ms | **12.4 ms** |
-| **p95 Latency** | **5.1 ms** | 26.2 ms | **21.8 ms** |
+| **TP / FP / TN / FN** | 27 / 22 / 251 / 184 | 143 / 9 / 264 / 68 | 145 / 29 / 244 / 66 |
+| **Precision** | 0.5510 | **0.9408** | 0.8333 |
+| **Recall (Detection Rate)** | 0.1280 | 0.6777 | **0.6872** |
+| **F1-Score** | 0.2077 | **0.7879** | 0.7532 |
+| **False-Positive Rate** | 0.0806 | **0.0330** | 0.1062 |
+| **Avg Latency (no LIME / with LIME)** | **3.69 ms** / N/A | 6.98 ms / 939.37 ms | 10.68 ms / 943.07 ms |
+| **p95 Latency (no LIME / with LIME)** | **11.43 ms** / N/A | 14.68 ms / 2451.74 ms | 26.86 ms / 2460.60 ms |
+
+Separate in-distribution evaluation on `backend/data/splits/synthetic_test.csv` (`n=130`): Rule-only Precision `1.0000`, Recall `0.1545`, F1 `0.2677`, FPR `0.0000`; ML-only and Combined Precision `1.0000`, Recall `0.9182`, F1 `0.9573`, FPR `0.0000` (Combined avg latency `3.07 ms` without LIME / `68.59 ms` with LIME).
 
 ### Key Analytical Takeaways:
-1. **Rule Engine Strengths**: Extremely low latency ($3.2$ ms) and virtually zero false positives ($1.2\%$). However, it suffered a high false-negative rate ($28.7\%$) against creative paraphrasing.
-2. **ML Classifier Strengths**: Robust generalization across novel paraphrasing, but slightly higher latency ($18.5$ ms).
-3. **Hybrid Synergy**: The two-layer architecture reduced the false-negative rate from $28.7\%$ down to **$8.5\%$**, while keeping average latency to a rapid **$12.4$ ms** on standard CPU hardware.
+1. **Rule Engine Strengths & Baseline FPR**: Low execution latency ($3.69$ ms avg on `real_test`), catching signature overrides; however, immutable curated patterns in `default_rules.py` exhibit an $8.06\%$ baseline FPR and $12.80\%$ recall on diverse real jailbreaks.
+2. **Binary ML Classifier Strengths**: Achieves $94.08\%$ precision, $0.7879$ F1, and $3.30\%$ FPR at $T=0.70$ (`6.98 ms` without LIME) on unseen real prompts, and $0.9573$ F1 on in-distribution synthetic tests.
+3. **Hybrid Behavior**: Combining Layer 1 blocking rules OR Layer 2 `p_attack >= 0.70` lifts recall slightly to $68.72\%$, while decision latency remains `10.68 ms` avg without LIME (`943.07 ms` avg when LIME perturbation explanations run on long real prompts).
 
 ---
 

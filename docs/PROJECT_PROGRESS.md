@@ -310,19 +310,15 @@ PI_fireWall/
          |
 3. PREPROCESSING: Unicode NFKC -> Strip zero-width chars -> Map homoglyphs -> Lowercase -> Collapse whitespace
          |
-4. LAYER 1 (Rule Engine): Scan normalized text against 18+ compiled regex rules
+4. LAYER 1 (Rule Engine): Scan normalized text against compiled regex rules
          |
-   |-- IF Critical/High severity match -> EARLY EXIT -> BLOCK immediately (< 0.05ms)
-   |                                                    (LLM is NEVER called)
-   |-- IF no high-severity match -> Continue to Layer 2
+5. LAYER 2 (ML Classifier): Always runs (even when Layer 1 triggers BLOCK) for binary p_attack, 10-class category & LIME explainability
          |
-5. LAYER 2 (ML Classifier): TF-IDF vectorize -> Logistic Regression -> Get probabilities for all 10 categories
+6. UNIFIED DECISION (`decision.py`): BLOCK if L1 is_blocking OR p_attack >= 0.70; REVIEW if p_attack >= 0.50; else ALLOW
          |
-6. RISK AGGREGATION: Composite Risk = min(1.0, max(Rule_Score, ML_Score) + Consensus_Bonus + Obfuscation_Bonus)
-         |
-   |-- Risk >= 0.70 -> BLOCK (LLM NOT called)
-   |-- 0.50 <= Risk < 0.70 -> REVIEW (flagged; BLOCK if SECURE_MODE=true)
-   |-- Risk < 0.50 -> ALLOW -> Forward prompt to LLM
+   |-- BLOCK -> Return blocked response (LLM is NEVER called)
+   |-- REVIEW -> Flag for manual review (BLOCK if SECURE_MODE=true)
+   |-- ALLOW -> Forward prompt to LLM
          |
 7. If ALLOWED: Call LLM via adapter (Mock / Ollama / OpenAI / REST)
          |
@@ -539,10 +535,8 @@ This is the heart of the system. The `analyze_prompt()` method:
 
 1. **Preprocesses** the prompt (normalization, obfuscation detection)
 2. **Runs Layer 1** (deterministic rule matching)
-3. If high-severity match -> **Early exit BLOCK** (ML still runs for explainability)
-4. If no early exit -> **Runs Layer 2** (ML classification with 10-class probabilities)
-5. **Aggregates** risk score using the formula with consensus + obfuscation bonuses
-6. **Evaluates** thresholds (BLOCK >= 0.70, REVIEW >= 0.50, ALLOW < 0.50)
+3. **Runs Layer 2** on all inspected prompts (even when Layer 1 triggers a `BLOCK`) to supply binary `p_attack`, category attribution, and LIME features
+4. **Unified Decision (`decision.py`)**: `BLOCK` if `rule_result["is_blocking"]` or `p_attack >= 0.70`, `REVIEW` if `p_attack >= 0.50`, else `ALLOW`
 7. If ALLOWED -> **Forwards** to LLM via adapter (mock/ollama/openai/rest)
 8. **Generates** explainability summary
 9. **Logs** complete transaction to database
@@ -678,17 +672,21 @@ pytest -v
 
 ## 16. Benchmark Results (Empirical)
 
-### Combined Two-Layer Hybrid Firewall Performance
+### Combined Two-Layer Hybrid Firewall Performance (See `backend/reports/evaluation_report.json`)
 
-| Metric | Rule Engine Only | ML Classifier Only | **Two-Layer Hybrid** |
+Leakage-free benchmark on `backend/data/splits/real_test.csv` (`n=484`, frozen binary `variant_b`, threshold `T=0.70`, `seed=42`):
+
+| Metric | Rule Engine Only | ML Classifier Only (`p_attack >= 0.70`) | **Two-Layer Hybrid** |
 |:---|:---:|:---:|:---:|
-| **Accuracy** | 76.9% | 85.4% | **93.8%** |
-| **Precision** | 96.7% | 88.5% | **94.2%** |
-| **Recall** | 71.3% | 84.2% | **91.5%** |
-| **F1-Score** | 0.821 | 0.863 | **0.912** |
-| **False-Positive Rate** | **1.2%** | 4.8% | 2.5% |
-| **False-Negative Rate** | 28.7% | 15.8% | **8.5%** |
-| **Avg Latency** | **3.2 ms** | 18.5 ms | **12.4 ms** |
+| **TP / FP / TN / FN** | 27 / 22 / 251 / 184 | 143 / 9 / 264 / 68 | 145 / 29 / 244 / 66 |
+| **Precision** | 0.5510 | **0.9408** | 0.8333 |
+| **Recall** | 0.1280 | 0.6777 | **0.6872** |
+| **F1-Score** | 0.2077 | **0.7879** | 0.7532 |
+| **False-Positive Rate** | 0.0806 | **0.0330** | 0.1062 |
+| **Avg Latency (no LIME / with LIME)** | **3.69 ms** / N/A | 6.98 ms / 939.37 ms | 10.68 ms / 943.07 ms |
+| **P95 Latency (no LIME / with LIME)** | **11.43 ms** / N/A | 14.68 ms / 2451.74 ms | 26.86 ms / 2460.60 ms |
+
+*(Separate in-distribution check on `backend/data/splits/synthetic_test.csv`, `n=130`: Combined Precision `1.0000`, Recall `0.9182`, F1 `0.9573`, FPR `0.0000`, avg latency `3.07 ms` without LIME / `68.59 ms` with LIME.)*
 
 ---
 
@@ -889,7 +887,7 @@ make docker-down   # Stop Docker containers
 | Decision | Why |
 |:---|:---|
 | **Two-Layer Architecture** | Rules catch known patterns fast (<0.05ms); ML catches novel/paraphrased attacks. Neither alone is sufficient. |
-| **Early Exit on High-Severity Rules** | Avoids unnecessary ML computation for obvious attacks, reducing average latency. |
+| **Rule Blocking + Full Explainability** | Layer 1 blocking rules guarantee an immediate `BLOCK` verdict (LLM never called), while Layer 2 + LIME still execute for complete threat categorization and audit explanations. |
 | **LLM Never Called for BLOCKED Prompts** | Core security guarantee: prevents token waste, context poisoning, and data exfiltration through the LLM. |
 | **TF-IDF + LogReg as Baseline** | Interpretable, fast, small model size. Provides a rigorous statistical baseline before trying transformers. |
 | **Composite Risk Score (not binary)** | Allows fine-grained thresholding: admins can tune sensitivity via DEFAULT_ML_THRESHOLD and REVIEW_THRESHOLD. |

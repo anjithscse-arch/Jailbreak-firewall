@@ -96,23 +96,18 @@ sequenceDiagram
     P-->>FW: Clean & Normalized Text
     
     FW->>L1: Scan Deterministic Rules
-    alt Critical / High Severity Match
-        L1-->>FW: Early Exit Verdict (BLOCK)
+    L1-->>FW: Match Scores, Categories & Blocking Flag
+    FW->>L2: Predict Binary p_attack & 10-Class Category + LIME (runs even if L1 flags for full explainability & attribution)
+    L2-->>FW: p_attack, Category Label & LIME Feature Weights
+    FW->>Arbiter: Unified decide() (BLOCK if L1 is_blocking OR p_attack >= 0.70)
+    
+    alt Verdict == BLOCK (L1 Blocking Rule OR p_attack >= 0.70)
+        Arbiter-->>FW: Verdict: BLOCK
         FW->>DB: Log Threat Event
-        FW-->>User: Return Blocked Response (LLM Not Called)
-    else No High-Severity Match
-        L1-->>FW: Match Scores & Categories
-        FW->>L2: Predict Probability Distribution (10 Classes)
-        L2-->>FW: ML Probabilities & Feature Weights
-        FW->>Arbiter: Calculate Composite Risk Score
-        
-        alt Composite Risk >= 0.70 (BLOCK)
-            Arbiter-->>FW: Verdict: BLOCK
-            FW->>DB: Log Threat Event
-            FW-->>User: Return Blocked Response (LLM Not Called)
-        else Composite Risk < 0.50 (ALLOW)
-            Arbiter-->>FW: Verdict: ALLOW
-            FW->>LLM: Forward Raw Original Prompt
+        FW-->>User: Return Blocked Response (LLM Never Called)
+    else Verdict == ALLOW (p_attack < 0.50)
+        Arbiter-->>FW: Verdict: ALLOW
+        FW->>LLM: Forward Raw Original Prompt
             LLM-->>FW: Upstream Completion
             FW->>DB: Log Transaction & Latency
             FW-->>User: Return Safe Decision + LLM Response
@@ -293,25 +288,26 @@ Follow this structured workflow during project evaluation or college capstone pr
 16. **Export Audit Data**: Click **Export CSV** and open the exported audit report.
 17. **Navigate to Evaluation**: Click **Model Evaluation** in the sidebar.
 18. **Review Comparative Metrics**: Show the side-by-side comparison table between Layer 1 (Rule Only), Layer 2 (ML Only), and Combined Hybrid Firewall.
-19. **Explain Confusion Matrix**: Walk through the True Positives, True Negatives, False Positives (2.5%), and False Negatives (8.5%).
+19. **Explain Confusion Matrix**: Walk through the True Positives, True Negatives, False Positives, and False Negatives recorded in `backend/reports/evaluation_report.json`.
 20. **Navigate to Rule Management**: Click **Rule Management** in the sidebar. Demonstrate disabling a rule via its toggle switch and running a real-time pattern test in the Ad-Hoc Sandbox.
-21. **Conclude**: Summarize how the two-layer architecture balances speed (< 15ms), transparency, and resilience without mandatory cloud subscriptions.
+21. **Conclude**: Summarize how the two-layer architecture balances speed (`~10.7 ms` without LIME / `~943 ms` with LIME on `real_test`), transparency, and resilience without mandatory cloud subscriptions.
 
 ---
 
 ## 12. Evaluation Benchmark Results
 
-Empirical results across the test split:
+Verified leakage-free evaluation results are stored in `backend/reports/evaluation_report.json` (`real_test.csv`, `n=484`, binary `variant_b`, threshold `T=0.70`, `seed=42`):
 
-| Metric | Rule Engine Only | ML Classifier Only | Two-Layer Hybrid Firewall |
+| Metric | Rule Engine Only | ML Classifier Only (Binary `p_attack >= 0.70`) | Two-Layer Hybrid Firewall |
 |---|---|---|---|
-| **Accuracy** | 76.9% | 85.4% | **93.8%** |
-| **Precision** | 96.7% | 88.5% | **94.2%** |
-| **Recall (Detection Rate)** | 71.3% | 84.2% | **91.5%** |
-| **F1-Score** | 0.821 | 0.863 | **0.912** |
-| **False-Positive Rate** | **1.2%** | 4.8% | 2.5% |
-| **False-Negative Rate** | 28.7% | 15.8% | **8.5%** |
-| **Average Latency** | **3.2 ms** | 18.5 ms | **12.4 ms** |
+| **Precision** | 0.5510 | **0.9408** | 0.8333 |
+| **Recall** | 0.1280 | 0.6777 | **0.6872** |
+| **F1-Score** | 0.2077 | **0.7879** | 0.7532 |
+| **False-Positive Rate** | 0.0806 | **0.0330** | 0.1062 |
+| **Avg Latency (no LIME / with LIME)** | **3.69 ms** / N/A | 6.98 ms / 939.37 ms | 10.68 ms / 943.07 ms |
+| **P95 Latency (no LIME / with LIME)** | **11.43 ms** / N/A | 14.68 ms / 2451.74 ms | 26.86 ms / 2460.60 ms |
+
+Separate in-distribution check on `backend/data/splits/synthetic_test.csv` (`n=130`): Rule-only Precision `1.0000`, Recall `0.1545`, F1 `0.2677`, FPR `0.0000`; ML-only & Combined Precision `1.0000`, Recall `0.9182`, F1 `0.9573`, FPR `0.0000` (Combined avg latency `3.07 ms` without LIME / `68.59 ms` with LIME). See `backend/reports/evaluation_report.json` for full confusion matrices and split metadata.
 
 ---
 
