@@ -7,13 +7,12 @@ from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.enums import AttackCategory, FirewallDecision, DetectionLayer
+from app.core.enums import AttackCategory, FirewallDecision
 from app.core.constants import (
-    CATEGORY_CONSISTENCY_BONUS,
-    OBFUSCATION_BONUS,
     DEFAULT_BLOCKED_MESSAGE,
     DEFAULT_REVIEW_MESSAGE,
 )
+from app.services.decision import DecisionThresholds, compute_p_attack, decide
 from app.services.preprocessing_service import preprocessing_service
 from app.services.rule_engine_service import rule_engine_service
 from app.services.ml_classifier_service import ml_classifier_service
@@ -36,13 +35,25 @@ class FirewallService:
 
     def __init__(
         self,
-        block_threshold: float = settings.DEFAULT_ML_THRESHOLD,
-        review_threshold: float = settings.REVIEW_THRESHOLD,
-        secure_mode: bool = settings.SECURE_MODE,
+        block_threshold: Optional[float] = None,
+        review_threshold: Optional[float] = None,
+        secure_mode: Optional[bool] = None,
     ):
-        self.block_threshold = block_threshold
-        self.review_threshold = review_threshold
-        self.secure_mode = secure_mode
+        self._block_threshold = block_threshold
+        self._review_threshold = review_threshold
+        self._secure_mode = secure_mode
+
+    @property
+    def block_threshold(self) -> float:
+        return settings.DEFAULT_ML_THRESHOLD if self._block_threshold is None else self._block_threshold
+
+    @property
+    def review_threshold(self) -> float:
+        return settings.REVIEW_THRESHOLD if self._review_threshold is None else self._review_threshold
+
+    @property
+    def secure_mode(self) -> bool:
+        return settings.SECURE_MODE if self._secure_mode is None else self._secure_mode
 
     async def analyze_prompt(
         self,
@@ -65,139 +76,61 @@ class FirewallService:
             metadata=prep_result
         )
 
-        # Early exit check: High-severity deterministic rule match
-        if rule_result["is_blocking"]:
-            decision = FirewallDecision.BLOCK.value
-            attack_category = rule_result["top_category"]
-            confidence = rule_result["max_score"]
-            risk_score = rule_result["max_score"]
-            detected_by = DetectionLayer.RULE_ENGINE.value
-
-            # Compute Layer 2 ML and LIME features for complete explainability visualization
-            ml_result = ml_classifier_service.predict(normalized_text)
-
-            explanation = explanation_service.generate(
-                decision=decision,
-                attack_category=attack_category,
-                confidence=confidence,
-                risk_score=risk_score,
-                rule_result=rule_result,
-                ml_result=ml_result,
-                metadata=prep_result,
-            )
-
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-
-            # Audit record
-            if db:
-                logging_service.record_prompt_transaction(
-                    db=db,
-                    request_id=request_id,
-                    prompt=request.prompt,
-                    decision=decision,
-                    attack_category=attack_category,
-                    confidence=confidence,
-                    risk_score=risk_score,
-                    detected_by=detected_by,
-                    processing_time_ms=elapsed_ms,
-                    rule_result=rule_result,
-                    ml_result=ml_result,
-                    conversation_id=request.conversation_id,
-                    user_id=request.user_id,
-                    llm_provider=request.llm_provider or settings.LLM_PROVIDER,
-                    llm_called=False,
-                )
-
-            return AnalyzePromptResponse(
-                request_id=request_id,
-                decision=decision,
-                is_attack=True,
-                attack_category=attack_category,
-                confidence=confidence,
-                risk_score=risk_score,
-                processing_time_ms=round(elapsed_ms, 2),
-                detected_by=detected_by,
-                normalized_prompt=normalized_text if settings.DEBUG else None,
-                matched_rules=[MatchedRuleSchema(**r) for r in rule_result["matches"]],
-                ml_result=MLResultSchema(**ml_result),
-                explanation=ExplanationSchema(**explanation),
-                llm_response=None,
-                blocked_message=DEFAULT_BLOCKED_MESSAGE,
-                created_at=created_at_iso,
-            )
-
-        # Step 3: Layer 2 - Machine Learning Classifier
+        # Step 3: Layer 2 - Machine Learning Classifier (runs on all prompts for decision + LIME)
         ml_result = ml_classifier_service.predict(normalized_text)
 
-        # Step 4: Hybrid Risk Aggregation Formula
-        rule_score = rule_result["max_score"]
-        ml_label = ml_result["label"]
-        ml_conf = ml_result["confidence"]
-
-        probs = ml_result.get("probabilities") or {}
-        benign_prob = probs.get(AttackCategory.BENIGN.value, 0.0) if probs else (1.0 - ml_conf if ml_label != AttackCategory.BENIGN.value else ml_conf)
-        total_attack_prob = 1.0 - benign_prob
-
-        # If ML label is an attack, attack contribution incorporates the total attack mass (1 - P(benign))
-        if ml_label != AttackCategory.BENIGN.value:
-            ml_attack_score = max(ml_conf, total_attack_prob * 0.90)
-        else:
-            attack_probs = [p for c, p in probs.items() if c != AttackCategory.BENIGN.value]
-            ml_attack_score = max(attack_probs) if attack_probs else (1.0 - ml_conf) * 0.25
-
-        # Consensus bonus if both layers flagged non-benign threat
-        consistency_bonus = 0.0
-        if (
-            rule_result["top_category"] == ml_label
-            and rule_result["top_category"] != AttackCategory.BENIGN.value
-        ):
-            consistency_bonus = CATEGORY_CONSISTENCY_BONUS
-
-        # Obfuscation bonus
-        obfuscation_bonus = (
-            OBFUSCATION_BONUS if len(prep_result.get("obfuscation_indicators", [])) > 0 else 0.0
+        # Step 4: Unified Hybrid Decision Function
+        p_attack = compute_p_attack(ml_result)
+        obfuscation_count = len(prep_result.get("obfuscation_indicators", []))
+        thresholds = DecisionThresholds(
+            block_threshold=self.block_threshold,
+            review_threshold=self.review_threshold,
+            secure_mode=self.secure_mode,
         )
+        verdict = decide(
+            rule_result=rule_result,
+            p_attack=p_attack,
+            obfuscation_count=obfuscation_count,
+            thresholds=thresholds,
+        )
+        decision = verdict["decision"]
+        risk_score = verdict["risk_score"]
+        detected_by = verdict["detected_by"]
 
-        composite_risk = min(1.0, max(rule_score, ml_attack_score) + consistency_bonus + obfuscation_bonus)
+        # Step 5: Derive category, confidence, and user message from unified verdict
+        ml_label = ml_result["label"]
+        rule_score = float(rule_result.get("max_score", 0.0))
 
-        # Determine top threat category & detection layer attribution
-        if rule_score >= ml_attack_score and rule_score > 0.3:
-            attack_category = rule_result["top_category"]
-        else:
-            attack_category = ml_label
+        def _best_attack_category() -> str:
+            if rule_result.get("is_blocking") or (
+                rule_score >= p_attack
+                and rule_score > 0.3
+                and rule_result.get("top_category") != AttackCategory.BENIGN.value
+            ):
+                return rule_result["top_category"]
+            if ml_label != AttackCategory.BENIGN.value:
+                return ml_label
+            probs = ml_result.get("probabilities") or {}
+            non_benign = {k: v for k, v in probs.items() if k != AttackCategory.BENIGN.value}
+            if non_benign:
+                return max(non_benign, key=lambda k: non_benign[k])
+            return AttackCategory.DIRECT_PROMPT_INJECTION.value
 
-        # Determine detection layer
-        has_rule = len(rule_result["matches"]) > 0
-        has_ml = ml_label != AttackCategory.BENIGN.value and ml_conf >= 0.50
-
-        if has_rule and has_ml:
-            detected_by = DetectionLayer.BOTH.value
-        elif has_rule:
-            detected_by = DetectionLayer.RULE_ENGINE.value
-        elif has_ml:
-            detected_by = DetectionLayer.ML_CLASSIFIER.value
-        else:
-            detected_by = DetectionLayer.NONE.value
-
-        # Step 5: Verdict Threshold Evaluation
-        if composite_risk >= self.block_threshold or rule_result["is_blocking"]:
-            decision = FirewallDecision.BLOCK.value
+        if decision == FirewallDecision.BLOCK.value:
             is_attack = True
             blocked_msg = DEFAULT_BLOCKED_MESSAGE
-            confidence = composite_risk
-        elif composite_risk >= self.review_threshold:
-            decision = (
-                FirewallDecision.BLOCK.value if self.secure_mode else FirewallDecision.REVIEW.value
-            )
-            is_attack = True if self.secure_mode else False
-            blocked_msg = DEFAULT_REVIEW_MESSAGE if decision == FirewallDecision.REVIEW.value else DEFAULT_BLOCKED_MESSAGE
-            confidence = composite_risk
+            attack_category = _best_attack_category()
+            confidence = max(rule_score, p_attack)
+        elif decision == FirewallDecision.REVIEW.value:
+            is_attack = False
+            blocked_msg = DEFAULT_REVIEW_MESSAGE
+            attack_category = _best_attack_category()
+            confidence = p_attack
         else:
-            decision = FirewallDecision.ALLOW.value
             is_attack = False
             blocked_msg = None
             attack_category = AttackCategory.BENIGN.value
-            confidence = ml_conf if ml_label == AttackCategory.BENIGN.value else (1.0 - composite_risk)
+            confidence = round(1.0 - p_attack, 4)
 
         # Step 6: Upstream LLM Dispatch (Strict Barrier Guarantee)
         llm_content = None
@@ -236,7 +169,7 @@ class FirewallService:
             decision=decision,
             attack_category=attack_category,
             confidence=round(confidence, 3),
-            risk_score=round(composite_risk, 3),
+            risk_score=round(risk_score, 3),
             rule_result=rule_result,
             ml_result=ml_result,
             metadata=prep_result,
@@ -253,7 +186,7 @@ class FirewallService:
                 decision=decision,
                 attack_category=attack_category,
                 confidence=round(confidence, 3),
-                risk_score=round(composite_risk, 3),
+                risk_score=round(risk_score, 3),
                 detected_by=detected_by,
                 processing_time_ms=elapsed_ms,
                 rule_result=rule_result,
@@ -272,7 +205,7 @@ class FirewallService:
             is_attack=is_attack,
             attack_category=attack_category,
             confidence=round(confidence, 4),
-            risk_score=round(composite_risk, 4),
+            risk_score=round(risk_score, 4),
             processing_time_ms=round(elapsed_ms, 2),
             detected_by=detected_by,
             normalized_prompt=normalized_text if settings.DEBUG else None,

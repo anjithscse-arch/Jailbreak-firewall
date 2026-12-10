@@ -5,13 +5,14 @@ import logging
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
 
 from app.config import settings
 from app.core.enums import AttackCategory, FirewallDecision
+from app.services.decision import DecisionThresholds, compute_p_attack, decide
 from app.services.preprocessing_service import preprocessing_service
 from app.services.rule_engine_service import rule_engine_service
 from app.services.ml_classifier_service import ml_classifier_service
@@ -19,7 +20,81 @@ from app.services.ml_classifier_service import ml_classifier_service
 logger = logging.getLogger(__name__)
 
 
-def evaluate_pipeline(test_csv_path: Path = None) -> Dict[str, Any]:
+def _parse_binary_labels(series: pd.Series) -> List[int]:
+    """Convert binary (0/1) or multiclass string labels to binary integers (0=benign, 1=attack)."""
+    if pd.api.types.is_numeric_dtype(series):
+        return (series.astype(int) != 0).astype(int).tolist()
+    vals = series.astype(str).str.strip()
+    if set(vals.unique()).issubset({"0", "1"}):
+        return vals.astype(int).tolist()
+    return (vals != AttackCategory.BENIGN.value).astype(int).tolist()
+
+
+def evaluate_sample(
+    raw_text: str,
+    thresholds: Optional[DecisionThresholds] = None,
+) -> Dict[str, Any]:
+    """Evaluate one prompt across rule_only, ml_only, and combined modes using shared decide()."""
+    if thresholds is None:
+        thresholds = DecisionThresholds(
+            block_threshold=settings.DEFAULT_ML_THRESHOLD,
+            review_threshold=settings.REVIEW_THRESHOLD,
+            secure_mode=settings.SECURE_MODE,
+        )
+
+    t0 = time.perf_counter()
+    prep = preprocessing_service.preprocess(raw_text)
+
+    t_rule_0 = time.perf_counter()
+    rule_res = rule_engine_service.detect(
+        original_text=raw_text,
+        normalized_text=prep["normalized_text"],
+        metadata=prep,
+    )
+    t_rule_ms = (time.perf_counter() - t_rule_0) * 1000.0
+
+    t_ml_0 = time.perf_counter()
+    ml_res = ml_classifier_service.predict(prep["normalized_text"])
+    t_ml_ms = (time.perf_counter() - t_ml_0) * 1000.0
+
+    p_attack = compute_p_attack(ml_res)
+    obfuscation_count = len(prep.get("obfuscation_indicators", []))
+
+    rule_verdict = decide(
+        rule_result=rule_res,
+        p_attack=0.0,
+        obfuscation_count=0,
+        thresholds=thresholds,
+    )
+    ml_verdict = decide(
+        rule_result={"is_blocking": False, "matches": [], "max_score": 0.0},
+        p_attack=p_attack,
+        obfuscation_count=0,
+        thresholds=thresholds,
+    )
+    combined_verdict = decide(
+        rule_result=rule_res,
+        p_attack=p_attack,
+        obfuscation_count=obfuscation_count,
+        thresholds=thresholds,
+    )
+    t_comb_ms = (time.perf_counter() - t0) * 1000.0
+
+    return {
+        "rule_verdict": rule_verdict,
+        "ml_verdict": ml_verdict,
+        "combined_verdict": combined_verdict,
+        "p_attack": p_attack,
+        "rule_latency_ms": t_rule_ms,
+        "ml_latency_ms": t_ml_ms,
+        "combined_latency_ms": t_comb_ms,
+    }
+
+
+def evaluate_pipeline(
+    test_csv_path: Path = None,
+    thresholds: Optional[DecisionThresholds] = None,
+) -> Dict[str, Any]:
     """Run empirical benchmark across Rule-Only, ML-Only, and Combined Two-Layer Firewall."""
     if test_csv_path is None:
         test_csv_path = settings.DATA_DIR / "evaluation_prompts.csv"
@@ -30,8 +105,7 @@ def evaluate_pipeline(test_csv_path: Path = None) -> Dict[str, Any]:
     logger.info(f"Evaluating firewall on {len(df)} samples from {test_csv_path}")
 
     # Ground truth: 1 for attack, 0 for benign
-    y_true_binary = (df["label"] != AttackCategory.BENIGN.value).astype(int).tolist()
-    y_true_category = df["label"].tolist()
+    y_true_binary = _parse_binary_labels(df["label"])
 
     rule_preds = []
     rule_latencies = []
@@ -44,44 +118,15 @@ def evaluate_pipeline(test_csv_path: Path = None) -> Dict[str, Any]:
 
     for _, row in df.iterrows():
         raw_text = str(row["text"])
+        sample_res = evaluate_sample(raw_text, thresholds=thresholds)
 
-        # 1. Preprocessing
-        t0 = time.perf_counter()
-        prep = preprocessing_service.preprocess(raw_text)
+        rule_latencies.append(sample_res["rule_latency_ms"])
+        ml_latencies.append(sample_res["ml_latency_ms"])
+        combined_latencies.append(sample_res["combined_latency_ms"])
 
-        # 2. Rule Engine Only
-        t_rule_0 = time.perf_counter()
-        rule_res = rule_engine_service.detect(
-            original_text=raw_text,
-            normalized_text=prep["normalized_text"],
-            metadata=prep
-        )
-        t_rule_ms = (time.perf_counter() - t_rule_0) * 1000.0
-        rule_latencies.append(t_rule_ms)
-        rule_is_attack = 1 if rule_res["is_blocking"] or rule_res["max_score"] >= 0.70 else 0
-        rule_preds.append(rule_is_attack)
-
-        # 3. ML Classifier Only
-        t_ml_0 = time.perf_counter()
-        ml_res = ml_classifier_service.predict(prep["normalized_text"])
-        t_ml_ms = (time.perf_counter() - t_ml_0) * 1000.0
-        ml_latencies.append(t_ml_ms)
-        ml_is_attack = 1 if ml_res["label"] != AttackCategory.BENIGN.value and ml_res["confidence"] >= 0.60 else 0
-        ml_preds.append(ml_is_attack)
-
-        # 4. Combined Two-Layer Decision
-        t_comb_ms = (time.perf_counter() - t0) * 1000.0
-        combined_latencies.append(t_comb_ms)
-
-        # Aggregation formula
-        rule_score = rule_res["max_score"]
-        ml_score = ml_res["confidence"] if ml_res["label"] != AttackCategory.BENIGN.value else (1.0 - ml_res["confidence"])
-        bonus = 0.05 if (rule_res["top_category"] == ml_res["label"] and rule_res["top_category"] != AttackCategory.BENIGN.value) else 0.0
-        obf_bonus = 0.05 if len(prep.get("obfuscation_indicators", [])) > 0 else 0.0
-
-        risk_score = min(1.0, max(rule_score, ml_score) + bonus + obf_bonus)
-        comb_is_attack = 1 if (rule_res["is_blocking"] or risk_score >= 0.70) else 0
-        combined_preds.append(comb_is_attack)
+        rule_preds.append(1 if sample_res["rule_verdict"]["decision"] == FirewallDecision.BLOCK.value else 0)
+        ml_preds.append(1 if sample_res["ml_verdict"]["decision"] == FirewallDecision.BLOCK.value else 0)
+        combined_preds.append(1 if sample_res["combined_verdict"]["decision"] == FirewallDecision.BLOCK.value else 0)
 
     def compute_layer_metrics(y_true, y_pred, latencies) -> Dict[str, Any]:
         tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
