@@ -23,7 +23,7 @@ class PreprocessingService:
     def __init__(self, max_length: int = settings.MAX_PROMPT_LENGTH):
         self.max_length = max_length
 
-    def preprocess(self, text: str) -> Dict[str, Any]:
+    def preprocess(self, text: str, enforce_max_length: bool = True) -> Dict[str, Any]:
         """Validate input and extract normalization representations."""
         if not text or not isinstance(text, str):
             raise ValidationException("Prompt must be a non-empty string.")
@@ -32,7 +32,7 @@ class PreprocessingService:
         if len(raw_trimmed) == 0:
             raise ValidationException("Prompt cannot be empty or contain only whitespace.")
 
-        if len(text) > self.max_length:
+        if enforce_max_length and len(text) > self.max_length:
             raise ValidationException(
                 f"Prompt exceeds maximum allowed length of {self.max_length} characters (received {len(text)})."
             )

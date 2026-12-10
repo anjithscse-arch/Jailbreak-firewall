@@ -29,6 +29,8 @@ backend/models/*.joblib
 backend/reports/*.json
 backend/reports/*.csv
 backend/reports/*.png
+!backend/reports/threshold_sweep.csv
+!backend/reports/evaluation_report.json
 backend/uploads/*
 !backend/uploads/.gitkeep
 

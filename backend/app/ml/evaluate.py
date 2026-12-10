@@ -43,7 +43,7 @@ def evaluate_sample(
         )
 
     t0 = time.perf_counter()
-    prep = preprocessing_service.preprocess(raw_text)
+    prep = preprocessing_service.preprocess(raw_text, enforce_max_length=False)
 
     t_rule_0 = time.perf_counter()
     rule_res = rule_engine_service.detect(
