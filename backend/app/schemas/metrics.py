@@ -51,6 +51,11 @@ class EvaluateRequest(BaseModel):
 
 
 class LayerEvaluationMetrics(BaseModel):
+    total_evaluated: int
+    true_positives: int
+    true_negatives: int
+    false_positives: int
+    false_negatives: int
     accuracy: float
     precision: float
     recall: float
@@ -59,13 +64,12 @@ class LayerEvaluationMetrics(BaseModel):
     false_negative_rate: float
     avg_latency_ms: float
     p95_latency_ms: float
-    total_evaluated: int
 
 
 class EvaluationResultResponse(BaseModel):
+    dataset_samples: int
     rule_only: LayerEvaluationMetrics
     ml_only: LayerEvaluationMetrics
     combined: LayerEvaluationMetrics
     confusion_matrix: Dict[str, Any]
-    classification_report: Dict[str, Any]
     evaluated_at: str

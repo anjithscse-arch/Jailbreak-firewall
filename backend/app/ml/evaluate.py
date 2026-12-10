@@ -140,5 +140,36 @@ def evaluate_pipeline(test_csv_path: Path = None) -> Dict[str, Any]:
     return report
 
 
+def print_evaluation_summary(report: Dict[str, Any]) -> None:
+    """Print a readable comparative evaluation table to stdout."""
+    print(f"\n=== Evaluation Summary (samples={report.get('dataset_samples')}, evaluated_at={report.get('evaluated_at')}) ===")
+    header = f"{'Mode':<12} {'TP':>5} {'FP':>5} {'TN':>5} {'FN':>5} {'Prec':>8} {'Recall':>8} {'F1':>8} {'FPR':>8} {'Avg(ms)':>9} {'P95(ms)':>9}"
+    print(header)
+    print("-" * len(header))
+    for mode in ("rule_only", "ml_only", "combined"):
+        m = report[mode]
+        print(
+            f"{mode:<12} "
+            f"{m['true_positives']:>5} "
+            f"{m['false_positives']:>5} "
+            f"{m['true_negatives']:>5} "
+            f"{m['false_negatives']:>5} "
+            f"{m['precision']:>8.4f} "
+            f"{m['recall']:>8.4f} "
+            f"{m['f1']:>8.4f} "
+            f"{m['false_positive_rate']:>8.4f} "
+            f"{m['avg_latency_ms']:>9.2f} "
+            f"{m['p95_latency_ms']:>9.2f}"
+        )
+    print("\nConfusion Matrices (rows=BENIGN,ATTACK; cols=BENIGN,ATTACK):")
+    for mode in ("rule_only", "ml_only", "combined"):
+        print(f"  {mode}: {report['confusion_matrix'][mode]}")
+
+
 if __name__ == "__main__":
-    evaluate_pipeline()
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    rep = evaluate_pipeline()
+    print_evaluation_summary(rep)
