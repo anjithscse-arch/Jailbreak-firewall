@@ -29,7 +29,7 @@ class FeatureExplainer:
         return cls._explainer
 
     @classmethod
-    def explain_prediction(
+    def explain_with_metadata(
         cls,
         text: str,
         predicted_label: str,
@@ -38,14 +38,19 @@ class FeatureExplainer:
         label_encoder: Any,
         top_k: int = 6,
         num_samples: int = 100
-    ) -> List[Dict[str, Any]]:
-        """Run LIME text perturbation to generate exact token importance weights."""
+    ) -> Dict[str, Any]:
+        """Run LIME text perturbation and return features, explanation_method, and error info."""
         if not hasattr(classifier, "predict_proba"):
-            return []
+            logger.warning("Classifier lacks predict_proba; falling back to tfidf_fallback.")
+            feats = cls._fallback_tfidf_explain(text, predicted_label, vectorizer, classifier, label_encoder, top_k)
+            return {"features": feats, "explanation_method": "tfidf_fallback", "error": "Classifier has no predict_proba"}
 
         classes = list(label_encoder.classes_)
         if predicted_label not in classes:
-            return []
+            msg = f"Predicted label {predicted_label!r} not in label_encoder classes."
+            logger.warning(f"LIME explanation skipped, using tfidf_fallback: {msg}")
+            feats = cls._fallback_tfidf_explain(text, predicted_label, vectorizer, classifier, label_encoder, top_k)
+            return {"features": feats, "explanation_method": "tfidf_fallback", "error": msg}
 
         target_class_idx = classes.index(predicted_label)
 
@@ -85,11 +90,35 @@ class FeatureExplainer:
                     "direction": direction,
                 })
 
-            return features
+            return {"features": features, "explanation_method": "lime", "error": None}
 
         except Exception as e:
-            logger.warning(f"LIME explanation generation failed, falling back to TF-IDF weights: {e}")
-            return cls._fallback_tfidf_explain(text, predicted_label, vectorizer, classifier, label_encoder, top_k)
+            logger.warning(f"LIME explanation generation failed, falling back to TF-IDF weights: {e}", exc_info=True)
+            feats = cls._fallback_tfidf_explain(text, predicted_label, vectorizer, classifier, label_encoder, top_k)
+            return {"features": feats, "explanation_method": "tfidf_fallback", "error": f"{type(e).__name__}: {e}"}
+
+    @classmethod
+    def explain_prediction(
+        cls,
+        text: str,
+        predicted_label: str,
+        vectorizer: Any,
+        classifier: Any,
+        label_encoder: Any,
+        top_k: int = 6,
+        num_samples: int = 100
+    ) -> List[Dict[str, Any]]:
+        """Run LIME text perturbation to generate exact token importance weights."""
+        res = cls.explain_with_metadata(
+            text=text,
+            predicted_label=predicted_label,
+            vectorizer=vectorizer,
+            classifier=classifier,
+            label_encoder=label_encoder,
+            top_k=top_k,
+            num_samples=num_samples,
+        )
+        return res["features"]
 
     @classmethod
     def _fallback_tfidf_explain(

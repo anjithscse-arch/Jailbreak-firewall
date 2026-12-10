@@ -38,6 +38,8 @@ class MLResultSchema(BaseModel):
     probabilities: Optional[Dict[str, float]] = None
     p_attack: Optional[float] = None
     binary_model_variant: Optional[str] = None
+    explanation_method: Optional[str] = None
+    explanation_latency_ms: Optional[float] = None
     top_features: List[TopFeatureSchema] = Field(default_factory=list)
     model_version: Optional[str] = None
 
@@ -47,6 +49,7 @@ class ExplanationSchema(BaseModel):
     reasons: List[str] = Field(default_factory=list)
     evidence: Optional[List[Dict[str, Any]]] = Field(default_factory=list)
     recommended_action: str
+    explanation_method: Optional[str] = None
 
 
 class LLMResponseDetail(BaseModel):

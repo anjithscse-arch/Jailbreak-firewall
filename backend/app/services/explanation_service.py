@@ -100,6 +100,7 @@ class ExplanationService:
             "reasons": reasons,
             "evidence": evidence,
             "recommended_action": remediation,
+            "explanation_method": ml_result.get("explanation_method"),
         }
 
 

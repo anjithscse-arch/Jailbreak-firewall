@@ -133,6 +133,8 @@ class MLPredictor:
                 "p_attack": 0.0,
                 "binary_model_variant": None,
                 "top_features": [],
+                "explanation_method": None,
+                "explanation_latency_ms": 0.0,
                 "model_version": "fallback-unloaded",
                 "latency_ms": 0.0,
             }
@@ -175,7 +177,8 @@ class MLPredictor:
 
         # Explainability feature attribution (10-class model)
         if include_explanation:
-            top_features = FeatureExplainer.explain_prediction(
+            t_exp_0 = time.perf_counter()
+            exp_res = FeatureExplainer.explain_with_metadata(
                 text=processed_text,
                 predicted_label=predicted_label,
                 vectorizer=self.vectorizer,
@@ -183,8 +186,13 @@ class MLPredictor:
                 label_encoder=self.label_encoder,
                 top_k=5
             )
+            explanation_latency_ms = round((time.perf_counter() - t_exp_0) * 1000.0, 2)
+            top_features = exp_res["features"]
+            explanation_method = exp_res["explanation_method"]
         else:
+            explanation_latency_ms = 0.0
             top_features = []
+            explanation_method = None
 
         latency_ms = (time.perf_counter() - start_time) * 1000.0
 
@@ -195,6 +203,8 @@ class MLPredictor:
             "p_attack": p_attack,
             "binary_model_variant": binary_variant,
             "top_features": top_features,
+            "explanation_method": explanation_method,
+            "explanation_latency_ms": explanation_latency_ms,
             "model_version": self.metadata.get("version", "tfidf-logreg-v1"),
             "latency_ms": round(latency_ms, 2),
         }
