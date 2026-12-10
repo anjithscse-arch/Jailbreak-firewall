@@ -1,0 +1,62 @@
+{
+  "variant": "variant_a",
+  "model_type": "binary-tfidf-logreg",
+  "git_commit": "d380e0f5284ddd46d0e4a572b2ecd4944b588d11",
+  "data_files": [
+    "real_train.csv"
+  ],
+  "validation_file": "real_val.csv",
+  "train_rows": 2254,
+  "val_rows": 483,
+  "train_label_counts": {
+    "0": 1274,
+    "1": 980
+  },
+  "val_label_counts": {
+    "0": 273,
+    "1": 210
+  },
+  "n_features": 27000,
+  "classes": [
+    0,
+    1
+  ],
+  "seed": 42,
+  "hyperparameters": {
+    "word_ngram_range": [
+      1,
+      2
+    ],
+    "char_ngram_range": [
+      3,
+      5
+    ],
+    "classifier": "LogisticRegression",
+    "class_weight": "balanced",
+    "max_iter": 1000,
+    "random_state": 42
+  },
+  "train_time_sec": 8.081,
+  "validation_metrics_at_0_5": {
+    "tp": 176,
+    "fp": 31,
+    "tn": 242,
+    "fn": 34,
+    "precision": 0.8502,
+    "recall": 0.8381,
+    "f1": 0.8441,
+    "fpr": 0.1136,
+    "roc_auc": 0.9349,
+    "confusion_matrix": [
+      [
+        242,
+        31
+      ],
+      [
+        34,
+        176
+      ]
+    ]
+  },
+  "timestamp": "2026-12-10T09:23:18.492394+00:00"
+}

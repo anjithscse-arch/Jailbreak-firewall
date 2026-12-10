@@ -36,6 +36,8 @@ class MLResultSchema(BaseModel):
     label: str
     confidence: float
     probabilities: Optional[Dict[str, float]] = None
+    p_attack: Optional[float] = None
+    binary_model_variant: Optional[str] = None
     top_features: List[TopFeatureSchema] = Field(default_factory=list)
     model_version: Optional[str] = None
 

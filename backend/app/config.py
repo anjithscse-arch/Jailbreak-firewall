@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     RULE_BLOCK_THRESHOLD: float = 0.80
     REVIEW_THRESHOLD: float = 0.50
     SECURE_MODE: bool = False
+    BINARY_MODEL_VARIANT: str = "variant_b"
 
     # LLM Gateway
     LLM_PROVIDER: str = "mock"  # mock | ollama | openai | rest
@@ -81,6 +82,12 @@ class Settings(BaseSettings):
         artifacts_path = self.APP_DIR / "ml" / "artifacts"
         artifacts_path.mkdir(parents=True, exist_ok=True)
         return artifacts_path
+
+    @property
+    def ARTIFACTS_BINARY_DIR(self) -> Path:
+        binary_path = self.APP_DIR / "ml" / "artifacts_binary"
+        binary_path.mkdir(parents=True, exist_ok=True)
+        return binary_path
 
     @property
     def REPORTS_DIR(self) -> Path:
