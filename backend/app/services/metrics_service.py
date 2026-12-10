@@ -157,8 +157,10 @@ class MetricsService:
         ]
 
     def run_evaluation(self) -> Dict[str, Any]:
-        """Trigger empirical evaluation benchmark across all layers."""
-        return evaluate_pipeline()
+        """Trigger empirical evaluation benchmark on in-distribution synthetic test split without overwriting frozen report."""
+        synth_test = settings.DATA_DIR / "splits" / "synthetic_test.csv"
+        target_csv = synth_test if synth_test.exists() else None
+        return evaluate_pipeline(test_csv_path=target_csv, write_report=False)
 
 
 metrics_service = MetricsService()

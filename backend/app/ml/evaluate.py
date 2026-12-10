@@ -94,10 +94,13 @@ def evaluate_sample(
 def evaluate_pipeline(
     test_csv_path: Path = None,
     thresholds: Optional[DecisionThresholds] = None,
+    write_report: bool = True,
 ) -> Dict[str, Any]:
     """Run empirical benchmark across Rule-Only, ML-Only, and Combined Two-Layer Firewall."""
     if test_csv_path is None:
-        test_csv_path = settings.DATA_DIR / "evaluation_prompts.csv"
+        test_csv_path = settings.DATA_DIR / "splits" / "synthetic_test.csv"
+        if not test_csv_path.exists():
+            test_csv_path = settings.DATA_DIR / "evaluation_prompts.csv"
         if not test_csv_path.exists():
             test_csv_path = settings.DATA_DIR / "prompts.csv"
 
@@ -175,13 +178,14 @@ def evaluate_pipeline(
         "evaluated_at": datetime.now(timezone.utc).isoformat(),
     }
 
-    reports_dir = settings.REPORTS_DIR
-    reports_dir.mkdir(parents=True, exist_ok=True)
+    if write_report:
+        reports_dir = settings.REPORTS_DIR
+        reports_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(reports_dir / "evaluation_report.json", "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2)
+        with open(reports_dir / "evaluation_report.json", "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
 
-    logger.info(f"Evaluation report written to {reports_dir / 'evaluation_report.json'}")
+        logger.info(f"Evaluation report written to {reports_dir / 'evaluation_report.json'}")
     return report
 
 
