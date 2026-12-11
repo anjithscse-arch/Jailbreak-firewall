@@ -1,0 +1,277 @@
+{
+  "test_v2_evaluations_count": 1,
+  "evaluated_at": "2026-12-11T04:15:00.604055+00:00",
+  "git_commit": "e28dc8b38e6ff459b4cb262b659b9f745cc4c722",
+  "seed": 42,
+  "preprocessing_function": "app.ml.preprocessing.preprocess_for_ml",
+  "chosen_model": "v2 (D_LogReg_RealOnly)",
+  "hyperparameters": {
+    "word_ngram_range": [
+      1,
+      2
+    ],
+    "word_max_features": 12000,
+    "char_ngram_range": [
+      3,
+      5
+    ],
+    "char_max_features": 15000,
+    "classifier": "LogisticRegression",
+    "C": 1.0,
+    "class_weight": "balanced",
+    "max_iter": 1000,
+    "random_state": 42
+  },
+  "threshold": 0.6,
+  "dataset_files": {
+    "train": "backend/data/splits_v2/train.csv",
+    "val": "backend/data/splits_v2/val.csv",
+    "test_v2": "backend/data/splits_v2/test_v2.csv",
+    "legacy_test": "backend/data/splits_v2/legacy_test.csv"
+  },
+  "split_sizes": {
+    "train": {
+      "rows": 21947,
+      "benign_0": 9141,
+      "attack_1": 12806,
+      "real_rows": 9915,
+      "synthetic_rows": 12032,
+      "clusters": 20857
+    },
+    "val": {
+      "rows": 2124,
+      "benign_0": 1958,
+      "attack_1": 166,
+      "real_rows": 2124,
+      "synthetic_rows": 0,
+      "clusters": 1970
+    },
+    "test_v2": {
+      "rows": 2124,
+      "benign_0": 1956,
+      "attack_1": 168,
+      "real_rows": 2124,
+      "synthetic_rows": 0,
+      "clusters": 1967
+    },
+    "legacy_test": {
+      "rows": 713,
+      "benign_0": 401,
+      "attack_1": 312,
+      "real_rows": 713,
+      "synthetic_rows": 0,
+      "clusters": 469
+    }
+  },
+  "overlap_checks": {
+    "all_pairs_zero_overlap": true,
+    "pairwise": {
+      "train__vs__val": {
+        "raw_exact": 0,
+        "norm_exact": 0,
+        "cluster_overlap": 0,
+        "near_dup_0.90": 0
+      },
+      "train__vs__test_v2": {
+        "raw_exact": 0,
+        "norm_exact": 0,
+        "cluster_overlap": 0,
+        "near_dup_0.90": 0
+      },
+      "train__vs__legacy_test": {
+        "raw_exact": 0,
+        "norm_exact": 0,
+        "cluster_overlap": 0,
+        "near_dup_0.90": 0
+      },
+      "val__vs__test_v2": {
+        "raw_exact": 0,
+        "norm_exact": 0,
+        "cluster_overlap": 0,
+        "near_dup_0.90": 0
+      },
+      "val__vs__legacy_test": {
+        "raw_exact": 0,
+        "norm_exact": 0,
+        "cluster_overlap": 0,
+        "near_dup_0.90": 0
+      },
+      "test_v2__vs__legacy_test": {
+        "raw_exact": 0,
+        "norm_exact": 0,
+        "cluster_overlap": 0,
+        "near_dup_0.90": 0
+      }
+    },
+    "variant_b_train_exact_norm_overlap_with_test_v2": 337
+  },
+  "results": {
+    "test_v2__v2_ml_only": {
+      "total_evaluated": 2124,
+      "tp": 113,
+      "fp": 67,
+      "tn": 1889,
+      "fn": 55,
+      "precision": 0.6278,
+      "recall": 0.6726,
+      "f1": 0.6494,
+      "fpr": 0.0343,
+      "roc_auc": 0.929,
+      "confusion_matrix": [
+        [
+          1889,
+          67
+        ],
+        [
+          55,
+          113
+        ]
+      ],
+      "avg_latency_ms": 4.065,
+      "p95_latency_ms": 10.597,
+      "lime_included": false,
+      "label_note": "test_v2.csv (pristine, first and only evaluation)",
+      "threshold": 0.6,
+      "model": "v2 (D_LogReg_RealOnly)"
+    },
+    "legacy_test__v2_ml_only": {
+      "total_evaluated": 713,
+      "tp": 243,
+      "fp": 47,
+      "tn": 354,
+      "fn": 69,
+      "precision": 0.8379,
+      "recall": 0.7788,
+      "f1": 0.8073,
+      "fpr": 0.1172,
+      "roc_auc": 0.9072,
+      "confusion_matrix": [
+        [
+          354,
+          47
+        ],
+        [
+          69,
+          243
+        ]
+      ],
+      "avg_latency_ms": 4.957,
+      "p95_latency_ms": 11.497,
+      "lime_included": false,
+      "label_note": "previously unseen by the new model, but real_test was used once in Phase II",
+      "threshold": 0.6,
+      "model": "v2 (D_LogReg_RealOnly)"
+    },
+    "test_v2__old_variant_b_ml_only_T070": {
+      "total_evaluated": 2124,
+      "tp": 117,
+      "fp": 69,
+      "tn": 1887,
+      "fn": 51,
+      "precision": 0.629,
+      "recall": 0.6964,
+      "f1": 0.661,
+      "fpr": 0.0353,
+      "roc_auc": 0.9522,
+      "confusion_matrix": [
+        [
+          1887,
+          69
+        ],
+        [
+          51,
+          117
+        ]
+      ],
+      "avg_latency_ms": 4.8,
+      "p95_latency_ms": 12.068,
+      "lime_included": false,
+      "label_note": "OLD variant_b on test_v2 (threshold=0.70, Phase II frozen)",
+      "threshold": 0.7,
+      "model": "variant_b"
+    },
+    "test_v2__old_variant_b_ml_only_T060": {
+      "total_evaluated": 2124,
+      "tp": 132,
+      "fp": 116,
+      "tn": 1840,
+      "fn": 36,
+      "precision": 0.5323,
+      "recall": 0.7857,
+      "f1": 0.6346,
+      "fpr": 0.0593,
+      "roc_auc": 0.9522,
+      "confusion_matrix": [
+        [
+          1840,
+          116
+        ],
+        [
+          36,
+          132
+        ]
+      ],
+      "avg_latency_ms": 4.8,
+      "p95_latency_ms": 12.068,
+      "lime_included": false,
+      "label_note": "OLD variant_b on test_v2 (threshold=0.60 comparison)",
+      "threshold": 0.6,
+      "model": "variant_b"
+    },
+    "test_v2__rule_only": {
+      "total_evaluated": 2124,
+      "tp": 23,
+      "fp": 143,
+      "tn": 1813,
+      "fn": 145,
+      "precision": 0.1386,
+      "recall": 0.1369,
+      "f1": 0.1377,
+      "fpr": 0.0731,
+      "roc_auc": 0.5434,
+      "confusion_matrix": [
+        [
+          1813,
+          143
+        ],
+        [
+          145,
+          23
+        ]
+      ],
+      "avg_latency_ms": 4.403,
+      "p95_latency_ms": 15.15,
+      "lime_included": false,
+      "label_note": "Layer 1 rule_only on test_v2",
+      "model": "rule_engine"
+    },
+    "test_v2__combined_v2": {
+      "total_evaluated": 2124,
+      "tp": 115,
+      "fp": 201,
+      "tn": 1755,
+      "fn": 53,
+      "precision": 0.3639,
+      "recall": 0.6845,
+      "f1": 0.4752,
+      "fpr": 0.1028,
+      "roc_auc": 0.8731,
+      "confusion_matrix": [
+        [
+          1755,
+          201
+        ],
+        [
+          53,
+          115
+        ]
+      ],
+      "avg_latency_ms": 8.463,
+      "p95_latency_ms": 25.628,
+      "lime_included": false,
+      "label_note": "Combined Layer 1 + Layer 2 v2 via shared decide() on test_v2 (no LIME)",
+      "threshold": 0.6,
+      "model": "rule_engine + v2"
+    }
+  }
+}
