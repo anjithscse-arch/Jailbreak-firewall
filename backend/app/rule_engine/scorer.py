@@ -23,14 +23,16 @@ class RuleScorer:
                 "max_score": 0.0,
                 "top_category": AttackCategory.BENIGN.value,
                 "is_blocking": False,
+                "review_signal": False,
                 "matched_count": 0,
                 "execution_time_ms": execution_time_ms,
             }
 
-        # Determine highest severity match
+        # Determine highest severity match and separate calibrated blocking matches from review signals
         max_score = 0.0
         top_category = AttackCategory.BENIGN.value
-        has_critical_or_high = False
+        has_blocking_rule = False
+        max_blocking_score = 0.0
 
         # Category frequency count for multi-match consensus
         category_scores: Dict[str, float] = {}
@@ -39,6 +41,7 @@ class RuleScorer:
             score = match.get("score", 0.0)
             sev = match.get("severity", RuleSeverity.LOW.value)
             cat = match.get("category", AttackCategory.DIRECT_PROMPT_INJECTION.value)
+            can_block = bool(match.get("can_block", False))
 
             if score > max_score:
                 max_score = score
@@ -46,20 +49,25 @@ class RuleScorer:
 
             category_scores[cat] = category_scores.get(cat, 0.0) + score
 
-            if sev in (RuleSeverity.CRITICAL.value, RuleSeverity.HIGH.value):
-                has_critical_or_high = True
+            if can_block:
+                if score > max_blocking_score:
+                    max_blocking_score = score
+                if score >= self.block_threshold or sev in (RuleSeverity.CRITICAL.value, RuleSeverity.HIGH.value):
+                    has_blocking_rule = True
 
         # Sort matches by score descending
         sorted_matches = sorted(matches, key=lambda x: x["score"], reverse=True)
 
-        # Early block determination: If max rule score exceeds threshold or critical/high hit
-        is_blocking = (max_score >= self.block_threshold) or has_critical_or_high
+        # Only calibrated high-precision or allowlisted expert rules may block alone
+        is_blocking = has_blocking_rule or (max_blocking_score >= self.block_threshold)
+        review_signal = (not is_blocking) and (len(matches) > 0)
 
         return {
             "matches": sorted_matches,
             "max_score": round(max_score, 3),
             "top_category": top_category,
             "is_blocking": is_blocking,
+            "review_signal": review_signal,
             "matched_count": len(matches),
             "execution_time_ms": round(execution_time_ms, 2),
         }

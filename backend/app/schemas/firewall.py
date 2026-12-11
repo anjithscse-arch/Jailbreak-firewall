@@ -24,6 +24,7 @@ class MatchedRuleSchema(BaseModel):
     score: float
     description: str
     matched_text: Optional[str] = None
+    can_block: Optional[bool] = None
 
 
 class TopFeatureSchema(BaseModel):

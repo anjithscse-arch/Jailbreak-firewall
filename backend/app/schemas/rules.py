@@ -14,6 +14,9 @@ class RuleCreateRequest(BaseModel):
     pattern: str = Field(..., min_length=1)
     severity: str = Field(..., description="LOW, MEDIUM, HIGH, CRITICAL")
     weight: float = Field(1.0, ge=0.1, le=5.0)
+    calibrated_precision: Optional[float] = Field(None, ge=0.0, le=1.0)
+    train_attack_hits: int = Field(0, ge=0)
+    train_benign_hits: int = Field(0, ge=0)
     enabled: bool = True
     case_sensitive: bool = False
 
@@ -26,6 +29,9 @@ class RuleUpdateRequest(BaseModel):
     pattern: Optional[str] = None
     severity: Optional[str] = None
     weight: Optional[float] = None
+    calibrated_precision: Optional[float] = Field(None, ge=0.0, le=1.0)
+    train_attack_hits: Optional[int] = Field(None, ge=0)
+    train_benign_hits: Optional[int] = Field(None, ge=0)
     enabled: Optional[bool] = None
     case_sensitive: Optional[bool] = None
 
@@ -40,6 +46,9 @@ class RuleResponse(BaseModel):
     pattern: str
     severity: str
     weight: float
+    calibrated_precision: Optional[float] = None
+    train_attack_hits: int = 0
+    train_benign_hits: int = 0
     enabled: bool
     case_sensitive: bool
     created_by: str

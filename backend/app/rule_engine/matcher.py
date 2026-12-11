@@ -5,6 +5,7 @@ import time
 from typing import List, Dict, Any, Optional
 from app.core.enums import PatternType, RuleSeverity
 from app.core.security import redact_matched_text
+from app.rule_engine.default_rules import rule_can_block_alone
 
 
 class RuleMatcher:
@@ -101,6 +102,7 @@ class RuleMatcher:
                 "score": round(final_score, 3),
                 "description": rule_dict.get("description", ""),
                 "matched_text": redact_matched_text(matched_span),
+                "can_block": rule_can_block_alone(rule_dict),
             }
 
         return None

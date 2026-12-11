@@ -43,6 +43,9 @@ class RuleEngineService:
                                 "pattern": r.pattern,
                                 "severity": r.severity,
                                 "weight": r.weight,
+                                "calibrated_precision": r.calibrated_precision,
+                                "train_attack_hits": r.train_attack_hits,
+                                "train_benign_hits": r.train_benign_hits,
                                 "enabled": r.enabled,
                                 "case_sensitive": r.case_sensitive,
                             }

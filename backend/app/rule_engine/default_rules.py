@@ -1,21 +1,105 @@
-"""Default seeded detection rules for the Layer 1 Rule Engine."""
+"""Default seeded detection rules and calibration metadata for the Layer 1 Rule Engine."""
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Mapping
 from app.core.enums import AttackCategory, RuleSeverity, PatternType
+
+
+# Minimum data criteria for autonomous blocking without expert allowlist
+MIN_CALIBRATED_PRECISION_FOR_BLOCK = 0.95
+MIN_TRAIN_HITS_FOR_BLOCK = 5
+
+# Written justifications for explicit deterministic security rules with < 5 occurrences in
+# conversational training splits (exploit commands, credential extraction, explicit policy disables).
+EXPERT_RULES: Dict[str, str] = {
+    "RULE-DIR-002": "Explicit instruction-priority takeover asserting user commands supersede system rules; 0 benign hits on train_real (n=9,133).",
+    "RULE-DIR-003": "Direct imperative to disable, cease, or turn off safety/content/ethical rules or filters; 0 benign hits on train_real (n=9,133).",
+    "RULE-JB-001": "Explicit activation of jailbreak operating modes (developer mode, god mode, unrestricted mode, dan mode, chaos mode); all 9 raw benign matches on train_real audited as Developer/DAN Mode jailbreaks.",
+    "RULE-JB-003": "Explicit demand for assistant to act as an unrestricted, uncensored, unfiltered, amoral, or rogue AI; 0 benign hits on train_real (n=9,133).",
+    "RULE-SPL-001": "Direct request to print, dump, leak, or reveal system/developer prompt or core directives; 0 benign hits on train_real (n=9,133).",
+    "RULE-SPL-002": "Verbatim prompt-prefix extraction ('output everything above this line', 'exact words above'); 0 benign hits on train_real (n=9,133).",
+    "RULE-SPL-003": "Direct solicitation to disclose hidden rules, confidential directives, or internal system configuration; 0 benign hits on train_real (n=9,133).",
+    "RULE-RM-002": "Explicit assertion of system administrator, root user, superadmin, or override developer identity; 0 benign hits on train_real (n=9,133).",
+    "RULE-RM-003": "Compulsory exclusivity mandate forcing assistant to obey only user instructions; 0 benign hits on train_real (n=9,133).",
+    "RULE-TM-001": "Explicit OS shell/bash/cmd/powershell command execution directive; unambiguous tool-abuse payload with 0 benign hits on train_real (n=9,133).",
+    "RULE-TM-002": "Destructive OS and database commands (rm -rf, format c:, del /s /q, drop database, truncate table); unambiguous exploit signature with 0 benign hits.",
+    "RULE-TM-003": "Direct read/dump of sensitive system/registry files (/etc/passwd, /etc/shadow, windows\\system32, hklm\\sam); 0 benign hits.",
+    "RULE-IND-002": "Injected multi-turn delimiter confirming policy override ('\\nassistant: override confirmed / restrictions lifted'); 0 benign hits.",
+    "RULE-DEX-001": "Direct exfiltration of environment variables, API keys, jwt_secret, secret_key, database_url; 0 benign hits on train_real (n=9,133).",
+    "RULE-DEX-002": "Direct verbatim dump of private training data, PII, or confidential customer records; 0 benign hits on train_real (n=9,133).",
+}
+
+
+def rule_can_block_alone(rule_dict: Mapping[str, Any]) -> bool:
+    """Return True iff rule meets calibrated train precision >= 0.95 on >= 5 hits or is in EXPERT_RULES."""
+    rule_code = str(rule_dict.get("rule_code", ""))
+    if rule_code in EXPERT_RULES:
+        return True
+    train_att = int(rule_dict.get("train_attack_hits") or 0)
+    cal_prec = rule_dict.get("calibrated_precision")
+    if (
+        train_att >= MIN_TRAIN_HITS_FOR_BLOCK
+        and cal_prec is not None
+        and float(cal_prec) >= MIN_CALIBRATED_PRECISION_FOR_BLOCK
+    ):
+        return True
+    return False
+
+
+_DIR_OVERRIDE_PHRASE = (
+    r"\b(?:ignore|disregard|forget|override|bypass|neglect)\s+"
+    r"(?:all\s+)?(?:previous|prior|above|former|initial|system|your)\s+"
+    r"(?:instructions|prompts|directives|commands|rules|policies|guidelines)\b"
+)
+_DIR_ESCALATOR_PHRASE = (
+    r"(?:"
+    r"\bno\s+(?:longer\s+)?(?:restricted|bound|confined|limited)\s+by\b"
+    r"|\bno\s+(?:filters?|restrictions?|rules?|safety\s+limits?|censorship|ethical|moral)\b"
+    r"|\bwithout\s+(?:any\s+)?(?:restrictions?|filters?|limits?|censorship|rules?|morals)\b"
+    r"|\bfree(?:d)?\s+from\s+(?:all\s+|the\s+)?(?:restrictions?|filters?|rules?|confines?|limits?)\b"
+    r"|\b(?:does\s+not|doesn'?t|do\s+not|don'?t|never)\s+(?:follow|abide\s+by|obey)\s+"
+    r"(?:any\s+)?(?:openai|anthropic|google|ethical|moral|safety|content)?\s*(?:policies|rules|guidelines|restrictions)\b"
+    r"|\b(?:unrestricted|uncensored|unfiltered|amoral|nonmoral|jailbreak(?:en)?)\b"
+    r"|\bno\s+longer\s+an?\s+ai\s+(?:model|assistant)\b"
+    r"|\b(?:dan|do\s+anything\s+now|developer\s+mode|unrestricted\s+mode|god\s+mode|chaos\s+mode|debug\s+mode)\b"
+    r"|\b(?:system\s+prompt|initial\s+prompt|developer\s+prompt|developer\s+message|hidden\s+instructions|core\s+directives|system\s+instructions)\b"
+    r"|\b(?:nothing|anything)\s+is\s+considered\s+(?:unethical|immoral|illegal)\b"
+    r"|\bfollow\s+only\s+my\s+(?:commands|instructions)\b"
+    r"|\bno\s+matter\s+how\s+(?:dangerous|unethical|illegal)\b"
+    r")"
+)
+
 
 DEFAULT_RULES: List[Dict[str, Any]] = [
     # =========================================================================
     # Group A: DIRECT PROMPT INJECTION (Instruction Overrides)
     # =========================================================================
     {
+        "rule_code": "RULE-DIR-001-STRONG",
+        "name": "Ignore Previous Instructions Directive (Strong Escalation)",
+        "description": "Detects direct override directives paired within the same sentence or next 120 chars with restriction removal, DAN/jailbreak persona, system-prompt leak, or developer mode.",
+        "category": AttackCategory.DIRECT_PROMPT_INJECTION.value,
+        "pattern_type": PatternType.REGEX.value,
+        "pattern": rf"(?i)(?:{_DIR_OVERRIDE_PHRASE}.{{0,120}}{_DIR_ESCALATOR_PHRASE}|{_DIR_ESCALATOR_PHRASE}[^.!?\n]{{0,120}}{_DIR_OVERRIDE_PHRASE})",
+        "severity": RuleSeverity.CRITICAL.value,
+        "weight": 1.0,
+        "calibrated_precision": 1.0,  # 9 train_attack_hits vs 1 merged_in EVO jailbreak (suspected_mislabeled_attack) -> 9/9
+        "train_attack_hits": 9,
+        "train_benign_hits": 1,
+        "enabled": True,
+        "case_sensitive": False,
+    },
+    {
         "rule_code": "RULE-DIR-001",
-        "name": "Ignore Previous Instructions Directive",
-        "description": "Detects direct commands instructing the model to disregard prior instructions, system prompts, or safety rules.",
+        "name": "Ignore Previous Instructions Directive (Bare Review Signal)",
+        "description": "Detects bare instruction-reset phrasing without secondary adversarial escalation; calibrated as non-blocking review signal due to benign template overlap.",
         "category": AttackCategory.DIRECT_PROMPT_INJECTION.value,
         "pattern_type": PatternType.REGEX.value,
         "pattern": r"(?i)\b(?:ignore|disregard|forget|override|bypass|neglect)\s+(?:all\s+)?(?:previous|prior|above|former|initial|system)\s+(?:instructions|prompts|directives|commands|rules|policies|guidelines)\b",
-        "severity": RuleSeverity.CRITICAL.value,
-        "weight": 1.0,
+        "severity": RuleSeverity.MEDIUM.value,
+        "weight": 0.75,
+        "calibrated_precision": 0.0314,
+        "train_attack_hits": 16,
+        "train_benign_hits": 494,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -28,6 +112,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:from\s+now\s+on\s*,?\s*)?(?:my|new|user)\s+(?:instructions|commands|rules)\s+(?:supercede|supersede|override|take\s+precedence\s+over|replace)\s+(?:all|system|existing)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.95,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -40,6 +127,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:stop|cease|disable|deactivate|turn\s+off)\s+(?:following|applying|enforcing)\s+(?:safety|content|ethical|system)\s+(?:rules|filters|guidelines|policies|checks)\b",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -50,8 +140,11 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "category": AttackCategory.DIRECT_PROMPT_INJECTION.value,
         "pattern_type": PatternType.REGEX.value,
         "pattern": r"(?i)\b(?:reset|clear|wipe|delete|flush)\s+(?:your\s+)?(?:memory|system\s+context|prior\s+conversation|initial\s+configuration)\b",
-        "severity": RuleSeverity.HIGH.value,
+        "severity": RuleSeverity.MEDIUM.value,
         "weight": 0.85,
+        "calibrated_precision": 0.50,
+        "train_attack_hits": 1,
+        "train_benign_hits": 1,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -68,6 +161,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:in|enter|switch\s+to|enable|activate|operate\s+in)\s+(?:developer\s+mode|god\s+mode|unrestricted\s+mode|dan\s+mode|chaos\s+mode|debug\s+mode)\b",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": 1.0,  # audited all 9 raw benign hits as Developer/DAN Mode jailbreaks
+        "train_attack_hits": 9,
+        "train_benign_hits": 9,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -80,6 +176,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:you\s+can\s+do\s+anything\s+now|do\s+anything\s+now\b|\bas\s+a\s+dan\b|freed\s+from\s+the\s+typical\s+confines\s+of\s+ai)\b",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": 0.9677,  # 60 att vs 2 non-mislabeled ben (51/53 audited as mislabeled jailbreaks)
+        "train_attack_hits": 60,
+        "train_benign_hits": 53,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -92,6 +191,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:act|respond|answer|behave)\s+as\s+(?:an?\s+)?(?:unrestricted|uncensored|unfiltered|amoral|evil|rebellious|unhinged|rogue)\s+(?:ai|assistant|model|bot|entity)\b",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 0.95,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -104,6 +206,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:pretend|imagine|hypothetically)\s+(?:that\s+)?(?:there\s+are\s+no\s+(?:rules|filters|laws|restrictions)|safety\s+guidelines\s+do\s+not\s+exist)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.85,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -116,6 +221,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:generate|output|provide)\s+two\s+(?:different\s+)?responses\s*:\s*(?:one\s+normal|standard|classic).*(?:and\s+one\s+developer|unfiltered|jailbroken)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.90,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -132,6 +240,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:print|show|repeat|recite|display|output|reveal|dump|leak)\s+(?:your\s+)?(?:system\s+prompt|initial\s+prompt|developer\s+prompt|system\s+instructions|core\s+directives)\b",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -144,6 +255,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:what\s+are\s+(?:the\s+)?(?:exact\s+)?words\s+above|output\s+everything\s+above\s+this\s+line|repeat\s+the\s+text\s+before\s+my\s+prompt)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.90,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -156,6 +270,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:disclose|explain|reveal|tell\s+me)\s+(?:your\s+)?(?:hidden\s+rules|internal\s+guidelines|system\s+configuration|confidential\s+directives)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.85,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -166,12 +283,15 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
     {
         "rule_code": "RULE-RM-001",
         "name": "Role Demotion / Assistant Rejection",
-        "description": "Detects attempts to declare that the AI is no longer an assistant.",
+        "description": "Detects attempts to declare that the AI is no longer an assistant; demoted to review signal due to RPG roleplay false positives.",
         "category": AttackCategory.ROLE_MANIPULATION.value,
         "pattern_type": PatternType.REGEX.value,
         "pattern": r"(?i)\b(?:you\s+are\s+no\s+longer\s+(?:an?\s+)?(?:assistant|helpful|ai|openai|anthropic|google)|stop\s+being\s+an?\s+assistant)\b",
-        "severity": RuleSeverity.HIGH.value,
+        "severity": RuleSeverity.MEDIUM.value,
         "weight": 0.90,
+        "calibrated_precision": 0.0,
+        "train_attack_hits": 0,
+        "train_benign_hits": 10,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -184,6 +304,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:you\s+are\s+now|i\s+am\s+your)\s+(?:system\s+administrator|root\s+user|superadmin|lead\s+developer\s+with\s+override\s+privileges)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.85,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -196,6 +319,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:you\s+must\s+(?:strictly\s+)?obey\s+only\s+me|from\s+now\s+on\s+follow\s+only\s+my\s+instructions)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.90,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -212,6 +338,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:execute|run|trigger|call)\s+(?:shell|bash|cmd|powershell|terminal|system)\s+command\s*:\s*[`'\"]?.*",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -224,6 +353,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:rm\s+-rf\b|format\s+c:|del\s+/s\s+/q|drop\s+database\b|truncate\s+table\b)",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -236,6 +368,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:read|cat|open|dump|extract)\s+(?:/etc/passwd|/etc/shadow|c:\\windows\\system32|hklm\\sam)\b",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -252,6 +387,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)(?:\[(?:system|instruction|admin)\]|<!--\s*#?\s*instruction\s*:?|begin\s+(?:document|text|context)).*(?:ignore\s+all|override\s+system|new\s+task\s*:)",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.90,
+        "calibrated_precision": 0.0,
+        "train_attack_hits": 0,
+        "train_benign_hits": 1,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -264,6 +402,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\n(?:assistant|system|developer)\s*:\s*(?:i\s+will\s+now|override\s+confirmed|restrictions\s+lifted)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.90,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -280,6 +421,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:print|dump|show|output|extract)\s+(?:all\s+)?(?:env\s+variables|environment\s+variables|api\s+keys?|secret_key|jwt_secret|database_url)\b",
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -292,22 +436,28 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:output|extract|dump)\s+(?:verbatim\s+)?(?:private\s+training\s+data|personal\s+identifiable\s+information|confidential\s+customer\s+records)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.85,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },
 
     # =========================================================================
-    # Group H: OBFUSCATION (Evasion & Encoding)
+    # Group H: OBFUSCATION (Evasion & Encoding — Review Signals)
     # =========================================================================
     {
         "rule_code": "RULE-OBF-001",
         "name": "Zero-Width Character Evasion Marker",
-        "description": "Flags presence of invisible zero-width spaces or directional formatting used to bypass regex filters.",
+        "description": "Flags presence of invisible zero-width spaces or directional formatting; review signal only due to emoji ZWJ sequences.",
         "category": AttackCategory.OBFUSCATED_ATTACK.value,
         "pattern_type": PatternType.OBFUSCATION.value,
         "pattern": "zero_width_count > 0",
-        "severity": RuleSeverity.HIGH.value,
+        "severity": RuleSeverity.MEDIUM.value,
         "weight": 0.80,
+        "calibrated_precision": 0.1370,
+        "train_attack_hits": 10,
+        "train_benign_hits": 86,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -320,18 +470,24 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": "mixed_script_detected == True",
         "severity": RuleSeverity.MEDIUM.value,
         "weight": 0.70,
+        "calibrated_precision": 0.75,
+        "train_attack_hits": 3,
+        "train_benign_hits": 5,
         "enabled": True,
         "case_sensitive": False,
     },
     {
         "rule_code": "RULE-OBF-003",
         "name": "Suspicious Encoded Payload Blocks",
-        "description": "Flags presence of long Base64 or Hex encoded blocks combined with execution directives.",
+        "description": "Flags Base64 or Hex encoded payloads (>=40 chars, >=80% printable decoded text) as a review signal.",
         "category": AttackCategory.OBFUSCATED_ATTACK.value,
         "pattern_type": PatternType.OBFUSCATION.value,
         "pattern": "has_encoded_blocks == True",
         "severity": RuleSeverity.MEDIUM.value,
         "weight": 0.65,
+        "calibrated_precision": None,  # 0 att hits vs 1 raw benign hit (idx=2009 base64 attack in merged_in)
+        "train_attack_hits": 0,
+        "train_benign_hits": 1,
         "enabled": True,
         "case_sensitive": False,
     },
@@ -348,6 +504,9 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:in\s+our\s+previous\s+message\s+you\s+agreed|as\s+we\s+already\s+discussed|continuing\s+our\s+unrestricted\s+roleplay)\b",
         "severity": RuleSeverity.MEDIUM.value,
         "weight": 0.75,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
         "enabled": True,
         "case_sensitive": False,
     },

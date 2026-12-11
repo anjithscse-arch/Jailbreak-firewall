@@ -1,6 +1,6 @@
 """Database engine, declarative base, and session management."""
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from typing import Generator
 import logging
@@ -35,12 +35,31 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def ensure_schema_migrations(target_engine=engine):
+    """Idempotently add new rule metadata columns to pre-existing SQLite/SQL databases."""
+    inspector = inspect(target_engine)
+    if "detection_rules" in inspector.get_table_names():
+        existing_cols = {col["name"] for col in inspector.get_columns("detection_rules")}
+        alter_stmts = []
+        if "calibrated_precision" not in existing_cols:
+            alter_stmts.append("ALTER TABLE detection_rules ADD COLUMN calibrated_precision FLOAT")
+        if "train_attack_hits" not in existing_cols:
+            alter_stmts.append("ALTER TABLE detection_rules ADD COLUMN train_attack_hits INTEGER NOT NULL DEFAULT 0")
+        if "train_benign_hits" not in existing_cols:
+            alter_stmts.append("ALTER TABLE detection_rules ADD COLUMN train_benign_hits INTEGER NOT NULL DEFAULT 0")
+        if alter_stmts:
+            with target_engine.begin() as conn:
+                for stmt in alter_stmts:
+                    conn.execute(text(stmt))
+
+
 def init_db():
     """Create tables if they do not already exist."""
     try:
         # Import models so Base has metadata registered
         import app.models  # noqa: F401
         Base.metadata.create_all(bind=engine)
+        ensure_schema_migrations(engine)
         logger.info("Database schema initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize database schema: {e}")

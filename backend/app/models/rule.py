@@ -18,6 +18,9 @@ class DetectionRule(Base):
     pattern = Column(Text, nullable=False)
     severity = Column(String(32), nullable=False)  # LOW, MEDIUM, HIGH, CRITICAL
     weight = Column(Float, default=1.0, nullable=False)
+    calibrated_precision = Column(Float, nullable=True)
+    train_attack_hits = Column(Integer, default=0, nullable=False)
+    train_benign_hits = Column(Integer, default=0, nullable=False)
     enabled = Column(Boolean, default=True, index=True, nullable=False)
     case_sensitive = Column(Boolean, default=False, nullable=False)
     created_by = Column(String(64), default="system", nullable=False)
