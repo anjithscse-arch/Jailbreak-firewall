@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
 
     # Detection & Risk Scoring
-    DEFAULT_ML_THRESHOLD: float = 0.60  # Frozen on splits_v2/val.csv Step 5 sweep (best F1=0.6609 at FPR=0.0342<=5%)
+    # Default remains variant_b (T=0.70) because v2 did not beat variant_b on validation (Step 9 rule).
+    # Set BINARY_MODEL_VARIANT="v2" (with DEFAULT_ML_THRESHOLD=0.60) to select the v2 real-only model.
+    DEFAULT_ML_THRESHOLD: float = 0.70
     RULE_BLOCK_THRESHOLD: float = 0.80
     REVIEW_THRESHOLD: float = 0.50
     SECURE_MODE: bool = False

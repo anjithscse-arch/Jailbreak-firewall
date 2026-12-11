@@ -1,0 +1,59 @@
+{
+  "variant": "v2",
+  "candidate_name": "D_LogReg_RealOnly",
+  "model_type": "binary-tfidf-logreg",
+  "preprocessing": "app.ml.preprocessing.preprocess_for_ml (NFKC, zero-width/control strip, Cyrillic/Greek HOMOGLYPH_MAP, whitespace collapse, lowercase; no global leetspeak)",
+  "git_commit": "a820e13d15f801e5595d8cbf1ad906fb929bb348",
+  "data_files": [
+    "splits_v2/train.csv (is_synthetic=False real rows only)"
+  ],
+  "validation_file": "splits_v2/val.csv",
+  "train_rows_total_in_csv": 21947,
+  "train_rows_used": 9915,
+  "train_label_counts": {
+    "0": 9133,
+    "1": 782
+  },
+  "val_rows": 2124,
+  "val_label_counts": {
+    "0": 1958,
+    "1": 166
+  },
+  "n_features": 27000,
+  "classes": [
+    0,
+    1
+  ],
+  "seed": 42,
+  "hyperparameters": {
+    "word_ngram_range": [
+      1,
+      2
+    ],
+    "word_max_features": 12000,
+    "char_ngram_range": [
+      3,
+      5
+    ],
+    "char_max_features": 15000,
+    "classifier": "LogisticRegression",
+    "C": 1.0,
+    "class_weight": "balanced",
+    "max_iter": 1000,
+    "random_state": 42
+  },
+  "train_time_sec": 26.787,
+  "validation_metrics_at_0_5": {
+    "tp": 123,
+    "fp": 97,
+    "tn": 1861,
+    "fn": 43,
+    "precision": 0.5591,
+    "recall": 0.741,
+    "f1": 0.6373,
+    "fpr": 0.0495,
+    "roc_auc": 0.9324,
+    "pr_auc": 0.6496
+  },
+  "timestamp": "2026-12-11T04:05:06.199561+00:00"
+}
