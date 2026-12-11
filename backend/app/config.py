@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
 
     # Detection & Risk Scoring
-    DEFAULT_ML_THRESHOLD: float = 0.70  # Frozen on real_val sweep (lowest T with ml_only FPR <= 5%)
+    DEFAULT_ML_THRESHOLD: float = 0.60  # Frozen on splits_v2/val.csv Step 5 sweep (best F1=0.6609 at FPR=0.0342<=5%)
     RULE_BLOCK_THRESHOLD: float = 0.80
     REVIEW_THRESHOLD: float = 0.50
     SECURE_MODE: bool = False

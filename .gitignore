@@ -31,6 +31,8 @@ backend/reports/*.csv
 backend/reports/*.png
 !backend/reports/threshold_sweep.csv
 !backend/reports/evaluation_report.json
+!backend/reports/v2_threshold_sweep.csv
+!backend/reports/layer2_report.json
 backend/uploads/*
 !backend/uploads/.gitkeep
 
