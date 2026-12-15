@@ -37,9 +37,9 @@ class DatasetService:
         if len(df) == 0:
             raise ValidationException("Dataset CSV contains zero data rows.")
 
-        missing_texts = df["text"].isna().sum()
-        missing_labels = df["label"].isna().sum()
-        duplicates = df.duplicated(subset=["text"]).sum()
+        missing_texts = int(df["text"].isna().sum())
+        missing_labels = int(df["label"].isna().sum())
+        duplicates = int(df.duplicated(subset=["text"]).sum())
 
         invalid_labels = []
         for label in df["label"].unique():
@@ -47,13 +47,13 @@ class DatasetService:
                 invalid_labels.append(str(label))
 
         # Check prompt lengths
-        max_len = df["text"].astype(str).str.len().max()
-        long_prompts = (df["text"].astype(str).str.len() > 10000).sum()
+        max_len = int(df["text"].astype(str).str.len().max())
+        long_prompts = int((df["text"].astype(str).str.len() > 10000).sum())
 
         # Class distribution
-        distribution = df["label"].value_counts().to_dict()
+        distribution = {str(k): int(v) for k, v in df["label"].value_counts().items()}
 
-        is_valid = (
+        is_valid = bool(
             missing_texts == 0
             and missing_labels == 0
             and len(invalid_labels) == 0
@@ -61,11 +61,11 @@ class DatasetService:
         )
 
         return {
-            "is_valid": is_valid,
-            "row_count": len(df),
+            "is_valid": bool(is_valid),
+            "row_count": int(len(df)),
             "missing_values": int(missing_texts + missing_labels),
             "duplicate_prompts": int(duplicates),
-            "invalid_labels": invalid_labels,
+            "invalid_labels": [str(label) for label in invalid_labels],
             "max_prompt_length": int(max_len),
             "excessive_length_count": int(long_prompts),
             "class_distribution": distribution,

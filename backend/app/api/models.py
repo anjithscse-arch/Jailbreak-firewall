@@ -1,5 +1,6 @@
 """Model lifecycle and metadata API router."""
 
+from typing import List
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -8,13 +9,14 @@ from app.models.model_metadata import ModelMetadata
 from app.models.user import User
 from app.dependencies import get_admin_user
 from app.schemas.common import ApiResponse
+from app.schemas.models import ModelMetadataResponse
 from app.services.ml_classifier_service import ml_classifier_service
 from app.ml.train import train_model
 
 router = APIRouter(prefix="/api/models", tags=["Model Lifecycle"])
 
 
-@router.get("", summary="List model versions")
+@router.get("", response_model=ApiResponse[List[ModelMetadataResponse]], summary="List model versions")
 async def list_models(db: Session = Depends(get_db)):
     """List trained classifier iterations and accuracy metrics."""
     models = db.query(ModelMetadata).order_by(ModelMetadata.id.desc()).all()
