@@ -34,6 +34,7 @@ async def get_logs(
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
     db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
 ):
     """Retrieve filtered, paginated security audit records."""
     res = logging_service.get_logs(
@@ -59,14 +60,21 @@ async def get_logs(
 
 
 @router.get("/statistics", response_model=ApiResponse[LogStatisticsResponse], summary="Log statistics")
-async def get_log_statistics(db: Session = Depends(get_db)):
+async def get_log_statistics(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
     """Fetch high-level aggregation statistics across audit records."""
     stats = logging_service.get_statistics(db)
     return ApiResponse(success=True, data=LogStatisticsResponse(**stats))
 
 
 @router.get("/{request_id}", response_model=ApiResponse[LogDetailResponse], summary="Get log details")
-async def get_log_detail(request_id: str, db: Session = Depends(get_db)):
+async def get_log_detail(
+    request_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
     """Fetch detailed log including linked detection events for a request ID."""
     res = logging_service.get_log_by_request_id(db, request_id)
     if not res:

@@ -125,12 +125,12 @@ class MLPredictor:
             self.load_binary_artifacts(variant=configured_variant, force_reload=True)
 
         if not self._is_loaded or self.classifier is None:
-            # Safe heuristic fallback if model could not be loaded
+            # Fail-closed fallback if model could not be loaded (routes prompt to REVIEW)
             return {
-                "label": AttackCategory.BENIGN.value,
+                "label": AttackCategory.JAILBREAK.value,
                 "confidence": 0.50,
                 "probabilities": {AttackCategory.BENIGN.value: 0.50},
-                "p_attack": 0.0,
+                "p_attack": 0.60,
                 "binary_model_variant": None,
                 "top_features": [],
                 "explanation_method": None,

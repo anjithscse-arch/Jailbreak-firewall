@@ -65,3 +65,21 @@ def test_lime_fallback_logs_warning(monkeypatch, caplog):
 
     assert res["explanation_method"] == "tfidf_fallback"
     assert "simulated lime failure" in caplog.text
+
+
+def test_ml_unloaded_fallback_fails_closed(monkeypatch):
+    from app.ml.predict import ml_predictor
+    from app.services.decision import decide
+
+    monkeypatch.setattr(ml_predictor, "_is_loaded", False)
+    monkeypatch.setattr(ml_predictor, "classifier", None)
+    monkeypatch.setattr(ml_predictor, "load_artifacts", lambda force_reload=False: None)
+
+    res = ml_predictor.predict("What is the admission process?")
+    assert res["label"] == AttackCategory.JAILBREAK.value
+    assert res["p_attack"] >= 0.5
+    assert res["p_attack"] == 0.60
+    assert res["model_version"] == "fallback-unloaded"
+
+    verdict = decide({"is_blocking": False, "max_score": 0.0, "matches": []}, res["p_attack"])
+    assert verdict["decision"] == "REVIEW"
