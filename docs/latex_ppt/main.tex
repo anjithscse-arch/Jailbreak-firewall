@@ -1,0 +1,489 @@
+\documentclass{beamer}
+\usetheme{Madrid}
+
+% Packages retained from the supplied Overleaf template; standard TeXLive only.
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\usepackage{ragged2e}
+
+\title[AI Prompt Injection Firewall]{AI Prompt Injection and Jailbreak Detection Firewall}
+\subtitle{A Two-Layer Explainable Security Gateway for Large Language Models}
+\author[Project Team]{Anjith S \and Anusree Raj \and Asna Abdul Latheef \and Aswathy S Varier}
+\institute[Cape College of Engineering, Alappuzha]{Department of Computer Science and Engineering\\Cape College of Engineering, Alappuzha\\[0.2cm]Guide: Ms. Fezna Yoosaf}
+\date{Project Phase II -- Interim Evaluation -- 1}
+
+\begin{document}
+
+% ------------------------------------------------------------------
+% Slide 1: Title Slide
+% ------------------------------------------------------------------
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ------------------------------------------------------------------
+% Contents
+% ------------------------------------------------------------------
+\begin{frame}{Contents}
+  \tableofcontents
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{Introduction}
+% ------------------------------------------------------------------
+
+\begin{frame}{Introduction and Problem Statement}
+\begin{itemize}
+  \item \textbf{LLM Ubiquity:} Large Language Models (LLMs) and RAG chatbots are widely deployed in education, coding assistants, and enterprise tools.
+  \item \textbf{OWASP LLM01 Vulnerability:} LLMs interleave trusted system instructions and untrusted user data in one context stream, exposing them to:
+  \begin{itemize}
+    \item \textit{Direct Injection \& System Prompt Leaks} (overriding or dumping directives)
+    \item \textit{Jailbreak Personas} (e.g., DAN, Developer Mode, hypothetical bypasses)
+    \item \textit{Obfuscation, Tool Hijacking \& Multi-Turn Erosion} (zero-width chars, homoglyphs, Base64/Hex, shell commands)
+  \end{itemize}
+\end{itemize}
+\vspace{0.15cm}
+\begin{block}{Problem Statement}
+Design an inline, model-agnostic, CPU-efficient firewall that inspects and blocks adversarial prompts \textbf{before} they reach the upstream LLM, explains verdicts with LIME, avoids dataset leakage, and supports continuous learning.
+\end{block}
+\end{frame}
+
+\begin{frame}{Motivation and Project Objectives}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\textbf{Why Current Guardrails Fall Short}
+\begin{itemize}
+  \item Traditional WAFs inspect SQL/HTML, not natural language attacks.
+  \item Base-paper synthetic prompts reached 84.5\% ASR on GPT-3.5-Turbo and 91.9\% on Llama-3.2-1B~\cite{jailbreaktracer2025}.
+  \item Cloud LLM-as-a-judge evaluators add 2--5\,s latency and API cost.
+\end{itemize}
+\column{0.48\textwidth}
+\textbf{Core Project Objectives}
+\begin{enumerate}
+  \item Build a precision-gated \textbf{Layer 1 Rule Engine} with Unicode/homoglyph normalization.
+  \item Train a CPU-fast \textbf{Layer 2 ML Classifier} across a 10-category threat taxonomy.
+  \item Provide transparent \textbf{LIME} token-level attributions on every prompt.
+  \item Guarantee \textbf{strict LLM isolation} on \texttt{BLOCK}/\texttt{REVIEW} and inspect all chat turns.
+  \item Log audit telemetry and enable continuous retraining.
+\end{enumerate}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Existing Systems and Limitations}
+\scriptsize
+\begin{tabularx}{\textwidth}{p{0.23\textwidth} p{0.23\textwidth} X}
+\toprule
+\textbf{Existing Approach} & \textbf{Key Strength} & \textbf{Critical Limitations (Gap)}\\
+\midrule
+Static Keyword / Regex WAFs & Sub-millisecond latency ($<1$\,ms) & Miss paraphrased/semantic attacks; brittle to zero-width chars \& homoglyphs; high FPR when uncalibrated.\\
+\addlinespace[0.1cm]
+LLM-as-a-Judge (\textit{Llama Guard}~\cite{llamaguard}) & High semantic accuracy (94.5\%) & 2--5\,s latency, GPU/API cost per query, black-box binary verdict without token attribution.\\
+\addlinespace[0.1cm]
+Multi-Agent Defenses (\textit{AutoDefense}~\cite{zeng2024autodefense}) & Strong robustness (92.91\% acc.) & Multiple LLM calls per prompt; impractical overhead for low-latency gateways.\\
+\addlinespace[0.1cm]
+\textit{JailbreakTracer}~\cite{jailbreaktracer2025} (Base Paper) & 32,058 balanced corpus; RoBERTa (97.25\% acc.) + LIME & Offline GPU research model (RTX 3070Ti; 36m\,40s LIME/1k); lacks Rule layer, normalization, REST isolation, and multi-turn enforcement.\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{Literature Review}
+% ------------------------------------------------------------------
+
+\begin{frame}{Literature Review}
+\scriptsize
+\begin{tabularx}{\textwidth}{p{0.28\textwidth} X}
+\toprule
+\textbf{Reference / Study} & \textbf{Key Contribution and Relevance to Our Firewall}\\
+\midrule
+Sayeedi et al.~\cite{jailbreaktracer2025} (\textit{JailbreakTracer}, IEEE Access 2025) & \textbf{Base Paper:} Released 32,058 Toxic Prompt dataset + 107,250 Forbidden Questions; demonstrated LIME XAI for jailbreaks. Adapted as our corpus and XAI foundation.\\
+\addlinespace[0.1cm]
+Ribeiro et al.~\cite{ribeiro2016lime} (\textit{LIME}, ACM SIGKDD 2016) & Model-agnostic local surrogate explanations. Used in Layer 2 via \texttt{LimeTextExplainer} for per-token attribution bars.\\
+\addlinespace[0.1cm]
+OWASP Top 10 for LLMs~\cite{owaspllm} & Formalizes \textit{LLM01: Prompt Injection}, data exfiltration, and tool misuse guiding our 10-class taxonomy.\\
+\addlinespace[0.1cm]
+Shen et al.~\cite{shen2024dan} (\textit{ACM CCS 2024}) \& Inan et al.~\cite{llamaguard} & Characterized in-the-wild DAN jailbreaks and safety guardrails; motivates hybrid local screening over costly LLM judges.\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+\begin{frame}{Research Gap, Novelty and Implementation Scope}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\textbf{Identified Research Gaps}
+\begin{itemize}
+  \item Speed vs.\ semantics gap between regex and GPU transformers.
+  \item Lack of explainability in real-time firewall proxies.
+  \item Uncalibrated regex false positives on benign templates.
+  \item Near-duplicate leakage inflating academic benchmarks.
+  \item Incomplete multi-turn chat inspection in gateways.
+\end{itemize}
+\column{0.48\textwidth}
+\textbf{Novel Features \& Scope}
+\begin{itemize}
+  \item \textbf{Precision-Gated Rules:} Autonomous block only at $\ge 0.95$ calibrated precision or expert allowlist.
+  \item \textbf{Full L2 + LIME Attribution:} Runs even on L1 blocks for complete audit explainability.
+  \item \textbf{Leakage-Free \texttt{splits\_v2}:} Char 5-gram clustering ($\ge 0.90$) verifies zero overlap.
+  \item \textbf{Publication Potential:} Lightweight CPU hybrid gateway extending \textit{JailbreakTracer}.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{Methodology}
+% ------------------------------------------------------------------
+
+\begin{frame}{System Architecture: Two-Layer Hybrid Pipeline}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=blue!55!black, fill=blue!5, rounded corners=3pt, align=center, minimum height=0.85cm, inner sep=4pt},
+  layer/.style={draw=teal!60!black, fill=teal!6, rounded corners=3pt, align=center, minimum height=0.95cm, inner sep=4pt},
+  arb/.style={draw=violet!65!black, fill=violet!8, rounded corners=3pt, align=center, minimum height=0.95cm, inner sep=4pt},
+  blk/.style={draw=red!65!black, fill=red!8, rounded corners=3pt, align=center, minimum height=0.85cm, inner sep=4pt},
+  alw/.style={draw=green!55!black, fill=green!8, rounded corners=3pt, align=center, minimum height=0.85cm, inner sep=4pt},
+  db/.style={draw=gray!65!black, fill=gray!8, rounded corners=3pt, align=center, minimum height=0.8cm, inner sep=4pt},
+  arrow/.style={-{Stealth[length=2mm]}, thick, draw=black!80}
+]
+  \node[box, text width=1.65cm] (user) {\textbf{Client / UI}\\React Console\\(8 Pages)};
+  \node[box, right=0.45cm of user, text width=1.85cm] (gw) {\textbf{FastAPI Gateway}\\JWT Auth \&\\Multi-Turn Chat};
+
+  % Parallel Layer 1 and Layer 2 inspection (matches FirewallService.analyze_prompt)
+  \node[layer, above right=0.35cm and 0.55cm of gw, text width=2.85cm] (l1) {\textbf{Layer 1: Rules}\\NFKC, ZW Strip, Obfuscation\\27 Precision-Gated Rules};
+  \node[layer, below right=0.35cm and 0.55cm of gw, text width=2.85cm] (l2) {\textbf{Layer 2: ML + LIME}\\Unified Norm, 27k TF-IDF\\LogReg (\texttt{variant\_b}/\texttt{v2}) + 10-Cls};
+
+  \node[arb, right=5.15cm of gw, text width=2.15cm] (arb) {\textbf{Unified Arbiter}\\ \texttt{decide()}\\Risk Score Formula};
+
+  \node[blk, above right=0.35cm and 0.55cm of arb, text width=2.25cm] (iso) {\textbf{BLOCK / REVIEW}\\Strict LLM Isolation\\(0 Tokens Used)};
+  \node[alw, below right=0.35cm and 0.55cm of arb, text width=2.25cm] (llm) {\textbf{ALLOW Path}\\Knowledge DB (RAG)\\ $\to$ Upstream LLM};
+
+  \node[db, below=2.0cm of arb, text width=2.35cm] (db) {\textbf{Audit Database}\\SQLite / PostgreSQL\\(6 ORM Tables)};
+  \node[db, anchor=center, text width=2.85cm] (cl) at (l2.center |- db.center) {\textbf{Continuous Learning}\\\texttt{/learn-new-attacks}\\Retrain \& Hot-Reload};
+
+  \draw[arrow] (user) -- (gw);
+  \draw[arrow] (gw.east) |- (l1.west);
+  \draw[arrow] (gw.east) |- (l2.west);
+  \draw[arrow] (l1.east) -| ([xshift=-0.25cm]arb.west) -- (arb.west);
+  \draw[arrow] (l2.east) -| ([xshift=-0.25cm]arb.west) -- (arb.west);
+  \draw[arrow] (arb.east) |- (iso.west);
+  \draw[arrow] (arb.east) |- (llm.west);
+  \draw[arrow] (iso.east) -- ++(0.35,0) |- ([yshift=0.12cm]db.east);
+  \draw[arrow] (llm.south) |- ([yshift=-0.12cm]db.east);
+  \draw[arrow] (db.west) -- (cl.east);
+  \draw[arrow, dashed] (cl.north) -- (l2.south);
+\end{tikzpicture}
+}
+\vspace{0.2cm}
+\footnotesize
+\textbf{Architecture Alignment:} Unlike early-exit regex proxies, Layer 2 executes alongside Layer 1 on every inspected prompt (\texttt{FirewallService.analyze\_prompt}) to return \texttt{p\_attack}, 10-class category, and LIME attributions even on Layer 1 blocks, while blocked prompts never reach the LLM.
+\end{frame}
+
+\begin{frame}{Layer 1: Preprocessing and Precision-Gated Rule Engine}
+\begin{itemize}
+  \item \textbf{Multi-Stage Preprocessing (\texttt{PreprocessingService}):}
+  \begin{itemize}
+    \item Unicode NFKC normalization and stripping of 14 invisible/zero-width codepoints (\texttt{U+200B}, \texttt{U+FEFF}, directional marks).
+    \item Heuristic detection of mixed scripts (Latin/Cyrillic/Greek), token fragmentation (\texttt{i g n o r e}), and Base64/Hex blocks ($\ge 40$ chars, $\ge 80\%$ printable).
+  \end{itemize}
+  \item \textbf{27 Calibrated Production Rules (\texttt{default\_rules.py}):} Cover 9 attack categories (\textit{Direct Injection, Jailbreak, System Leak, Role, Tool, Indirect, Data Exfiltration, Obfuscation, Multi-Turn}).
+  \item \textbf{Precision Gating (\texttt{rule\_can\_block\_alone}):}
+  \begin{itemize}
+    \item Rules block autonomously \textbf{only} if calibrated train precision $\ge 0.95$ ($n \ge 5$ hits) or approved in the 15-rule \texttt{EXPERT\_RULES} allowlist.
+    \item Ambiguous bare \texttt{RULE-DIR-001} (494 benign template hits) is demoted to a non-blocking \texttt{review\_signal}, while \texttt{RULE-DIR-001-STRONG} blocks paired escalations.
+  \end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 2: ML Classification and LIME Explainability}
+\begin{itemize}
+  \item \textbf{Unified ML Preprocessing (\texttt{preprocess\_for\_ml}):} Applies NFKC, zero-width strip, and Cyrillic/Greek homoglyph translation; keeps global leetspeak off by default so code and numeric tokens are not corrupted.
+  \item \textbf{Dual-Granularity Feature Space (27,000 Dims):} \texttt{FeatureUnion} of Word TF-IDF ($1$--$2$ n-grams, 12k) + \texttt{char\_wb} TF-IDF ($3$--$5$ n-grams, 15k) with sublinear TF scaling.
+  \item \textbf{Dual-Model Inference (\texttt{MLPredictor}):}
+  \begin{itemize}
+    \item \textit{Binary Decision Model:} Calibrated Logistic Regression outputs \texttt{p\_attack} (\texttt{variant\_b} default $T=0.70$; selectable real-only \texttt{v2} $T=0.60$).
+    \item \textit{10-Class Classifier + LIME:} Assigns granular attack category and runs \texttt{LimeTextExplainer} ($100$ perturbations, top-5 tokens) with automatic TF-IDF coefficient fallback.
+  \end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Unified Decision Arbiter, Isolation and Continuous Learning}
+\small
+\begin{block}{Shared Decision Logic (\texttt{decision.py} -- Live Gateway \& Offline Evaluator)}
+\[
+\text{Risk Score} = \min\!\big(1.0,\ \max(S_{\text{rule}},\ p_{\text{attack}}) + B_{\text{obf}}\big), \quad B_{\text{obf}} = 0.05 \text{ if obfuscated}
+\]
+\end{block}
+\vspace{0.15cm}
+\begin{enumerate}
+  \item \textbf{BLOCK:} Triggered if Layer 1 \texttt{is\_blocking} is True \textbf{or} $p_{\text{attack}} \ge T_{\text{block}}$ ($0.70$). Upstream LLM is \textbf{never called}.
+  \item \textbf{REVIEW:} Triggered if $0.50 \le p_{\text{attack}} < T_{\text{block}}$; escalated to \texttt{BLOCK} when \texttt{SECURE\_MODE=True} or inside \texttt{/api/llm/chat}.
+  \item \textbf{ALLOW:} Grounded via TF-IDF Knowledge DB (\texttt{KB-001}..\texttt{KB-005}) and routed to Mock, Ollama, OpenAI, or REST adapter.
+\end{enumerate}
+\vspace{0.1cm}
+\footnotesize
+\textbf{Multi-Turn \& Adaptive Defense:} \texttt{/api/llm/chat} inspects \textbf{every} user turn before forwarding the final turn; captured blocks in \texttt{prompt\_records} feed \texttt{/api/models/learn-new-attacks}.
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{Implementation}
+% ------------------------------------------------------------------
+
+\begin{frame}{Technology Stack}
+\scriptsize
+\begin{tabularx}{\textwidth}{p{0.24\textwidth} X}
+\toprule
+\textbf{System Layer} & \textbf{Technologies and Versions Used}\\
+\midrule
+Frontend Dashboard & React 18.3, TypeScript 5.7, Vite 6.0, Tailwind CSS 3.4, Recharts 2.15, Lucide React 0.475, Axios 1.7, React Router 6.28\\
+\addlinespace[0.08cm]
+Backend Gateway & Python 3.11/3.12, FastAPI ($\ge 0.115$), Uvicorn, Pydantic v2, \texttt{httpx}, JWT (\texttt{python-jose}), \texttt{bcrypt}\\
+\addlinespace[0.08cm]
+ML \& Explainable AI & Scikit-Learn ($\ge 1.5$), LIME (\texttt{lime.lime\_text}), Pandas, NumPy, Joblib\\
+\addlinespace[0.08cm]
+Database \& ORM & SQLAlchemy ($\ge 2.0.30$), SQLite (local default), PostgreSQL 16 Alpine (Docker)\\
+\addlinespace[0.08cm]
+LLM Connectivity & Offline MockAdapter (default), Local Ollama (\texttt{llama3.2}), OpenAI-compatible (\texttt{gpt-4o-mini}), Generic REST\\
+\addlinespace[0.08cm]
+Testing \& DevOps & Pytest ($\ge 8.2$; 45 tests across 8 files), Docker, Docker Compose, Nginx, Git/GitHub\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+\begin{frame}{Task Distribution and Brainstorming Matrix}
+\scriptsize
+\begin{tabularx}{\textwidth}{p{0.21\textwidth} p{0.22\textwidth} X}
+\toprule
+\textbf{Member (Module)} & \textbf{Standalone Folder} & \textbf{Production Ownership \& Progress (100\% Interim-1)}\\
+\midrule
+\textbf{Anjith S} (M1: L1 Rules) & \texttt{Anjith\_Rule\_Engine/} (5 files) & Unicode/zero-width normalizer, obfuscation detector, 27 calibrated rules, precision gating, integration fixes.\\
+\textbf{Anusree Raj} (M2: L2 ML) & \texttt{Anusree\_ML\_Classifier/} (4 files) & Balanced baseline (89\% acc.), 10-class model, leakage-free \texttt{splits\_v2}, \texttt{variant\_b}/\texttt{v2}, LIME XAI, threshold sweep.\\
+\textbf{Asna Abdul Latheef} (M3: Gateway) & \texttt{Asna\_Backend/} (6 files) & 9 FastAPI routers (30 endpoints), LLM adapters, Knowledge DB, 6 ORM tables, JWT auth, multi-turn isolation.\\
+\textbf{Aswathy S Varier} (M4: Frontend) & \texttt{Aswathy\_Frontend/} (5 files + slides) & Standalone fallback demo + 8-page React dashboard (Analyze, Chat, Logs, Rules CRUD, Evaluation, Settings).\\
+\bottomrule
+\end{tabularx}
+\vspace{0.18cm}
+\textbf{Brainstorming \& Review Meetings:}
+\begin{itemize}
+  \item \textit{M1 (Sep 2026):} Base-paper selection, 10-class taxonomy \& RACI split; \textit{M2 (Oct 2026):} REST schema \& Mock LLM fallback;
+  \item \textit{M3 (Dec 10--11):} Near-dup leakage audit (\texttt{splits\_v2}) \& rule precision gating; \textit{M4 (Dec 15):} Auth, multi-turn \& 500 bug fixes.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Project Schedule (Gantt Chart and Journal Updates)}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize]
+  % Grid dimensions: label width 4.3cm, 6 months x 1.05cm = 6.3cm -> total 10.6cm
+  \def\xzero{4.3}
+  \def\mwidth{1.05}
+  \foreach \m/\lbl in {0/Sep 26, 1/Oct 26, 2/Nov 26, 3/Dec 26, 4/Jan 27, 5/Feb 27} {
+    \node[anchor=south, font=\scriptsize\bfseries] at ({\xzero + (\m+0.5)*\mwidth}, 0.1) {\lbl};
+    \draw[gray!30] ({\xzero + \m*\mwidth}, 0.05) -- ({\xzero + \m*\mwidth}, -3.45);
+  }
+  \draw[gray!30] ({\xzero + 6*\mwidth}, 0.05) -- ({\xzero + 6*\mwidth}, -3.45);
+  \draw[thick, gray!70] (0, 0.05) -- ({\xzero + 6*\mwidth}, 0.05);
+
+  % Tasks: row, label, start_month_frac, end_month_frac, color, status
+  \node[anchor=east] at (4.15, -0.35) {1. Literature Survey \& Design};
+  \fill[blue!65!black, rounded corners=2pt] ({\xzero + 0.0*\mwidth}, -0.50) rectangle ({\xzero + 0.6*\mwidth}, -0.20);
+  \node[anchor=west, font=\tiny, blue!65!black] at ({\xzero + 0.65*\mwidth}, -0.35) {Done};
+
+  \node[anchor=east] at (4.15, -0.90) {2. Standalone Modules M1--M4};
+  \fill[blue!65!black, rounded corners=2pt] ({\xzero + 0.35*\mwidth}, -1.05) rectangle ({\xzero + 0.85*\mwidth}, -0.75);
+  \node[anchor=west, font=\tiny, blue!65!black] at ({\xzero + 0.90*\mwidth}, -0.90) {Done (Sep 24)};
+
+  \node[anchor=east] at (4.15, -1.45) {3. Full-Stack Integration \& Docker};
+  \fill[blue!65!black, rounded corners=2pt] ({\xzero + 0.85*\mwidth}, -1.60) rectangle ({\xzero + 1.80*\mwidth}, -1.30);
+  \node[anchor=west, font=\tiny, blue!65!black] at ({\xzero + 1.85*\mwidth}, -1.45) {Done (Oct 23)};
+
+  \node[anchor=east] at (4.15, -2.00) {4. 10-Class ML, LIME \& RAG KB};
+  \fill[blue!65!black, rounded corners=2pt] ({\xzero + 1.80*\mwidth}, -2.15) rectangle ({\xzero + 3.30*\mwidth}, -1.85);
+  \node[anchor=west, font=\tiny, blue!65!black] at ({\xzero + 3.35*\mwidth}, -2.00) {Done (Dec 9)};
+
+  \node[anchor=east] at (4.15, -2.55) {5. \texttt{splits\_v2}, Calibration \& Auth};
+  \fill[teal!70!black, rounded corners=2pt] ({\xzero + 3.25*\mwidth}, -2.70) rectangle ({\xzero + 3.55*\mwidth}, -2.40);
+  \node[anchor=west, font=\tiny, teal!70!black] at ({\xzero + 3.60*\mwidth}, -2.55) {Done (Dec 15)};
+
+  \node[anchor=east] at (4.15, -3.10) {6. Transformer, ONNX \& Final Tests};
+  \fill[orange!75!black, rounded corners=2pt] ({\xzero + 3.55*\mwidth}, -3.25) rectangle ({\xzero + 5.95*\mwidth}, -2.95);
+  \node[font=\tiny\bfseries, text=white] at ({\xzero + 4.75*\mwidth}, -3.10) {Planned (Phase II Final)};
+
+  % Interim-1 Milestone Marker at Dec 15 (x = 3.52 * mwidth)
+  \draw[red!75!black, dashed, thick] ({\xzero + 3.52*\mwidth}, 0.08) -- ({\xzero + 3.52*\mwidth}, -3.45);
+  \node[fill=red!10, draw=red!70!black, rounded corners=2pt, font=\tiny\bfseries, text=red!75!black] at ({\xzero + 3.52*\mwidth}, -3.72) {Interim-1 (Dec 15)};
+\end{tikzpicture}
+}
+\vspace{0.15cm}
+\footnotesize
+\textbf{Journal Adherence:} All planned Phase I \& Phase II Interim-1 milestones completed on schedule with documented logs (\texttt{results\_log.md}, \texttt{classifier\_report.md}, \texttt{PROJECT\_PROGRESS.md}).
+\end{frame}
+
+\begin{frame}{Implementation Progress Overview}
+\begin{itemize}
+  \item \textbf{Layer 1 Rule Engine (Anjith):} Production normalizer, obfuscation heuristics, and 27 precision-gated rules (15 \texttt{EXPERT\_RULES}) integrated with DB caching.
+  \item \textbf{Layer 2 ML \& LIME (Anusree):} 16 ML pipeline scripts, 10-class model (85.38\% acc.), leakage-free \texttt{splits\_v2}, selectable \texttt{variant\_b}/\texttt{v2}, LIME + TF-IDF fallback.
+  \item \textbf{Backend Gateway (Asna):} 9 FastAPI routers (30 endpoints), 11 service modules, 6 SQLAlchemy ORM tables, JWT auth, 4 LLM adapters, and multi-turn chat checks.
+  \item \textbf{Frontend Dashboard (Aswathy):} 8 React pages (\textit{Login, Dashboard, Analyze Sandbox, Chatbot, Audit Logs + CSV export, Rules CRUD + regex tester, Evaluation, Settings}) and 13 reusable UI components.
+  \item \textbf{Verification:} Shared \texttt{decision.py} parity validated; 45 automated pytest cases across 8 test files; Docker Compose stack ready.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{GitHub and Version Control Activity}
+\scriptsize
+\textbf{Repository:} \texttt{https://github.com/anjithscse-arch/Jailbreak-firewall.git} \hfill \textbf{Commits on HEAD:} 24
+\vspace{0.15cm}
+\begin{tabularx}{\textwidth}{p{0.16\textwidth} p{0.18\textwidth} X}
+\toprule
+\textbf{Date} & \textbf{Commits} & \textbf{Milestone Summary}\\
+\midrule
+Sep 24, 2026 & \texttt{e5d89a0}--\texttt{3cdc9da} & Initial repo commit, 4 standalone modules, \texttt{second\_interim.md}.\\
+Oct 23, 2026 & \texttt{8a7acb8} & Phase 1 Design Doc, \texttt{PROJECT\_PROGRESS.md}, repo organization.\\
+Dec 10, 2026 & \texttt{0ca2690}--\texttt{2b65381} & Unified \texttt{decision.py}, binary \texttt{variant\_b} ($T=0.70$), LIME metadata, clean \texttt{evaluation\_report.json}.\\
+Dec 10--11 & \texttt{6520fb4}--\texttt{6e594dd} & Unified ML homoglyph norm, near-dup \texttt{splits\_v2}, candidate comparison A--E, \texttt{v2} ($T=0.60$), robustness eval, \texttt{layer2\_report.json}.\\
+Dec 11, 2026 & \texttt{8b8ec8a}--\texttt{b62282c} & Label-noise audit \& L1 precision gating (\texttt{RULE-DIR-001} split, \texttt{OBF-003}).\\
+Dec 15, 2026 & \texttt{e6276f1}--\texttt{b392ac4} & Fixed 3 HTTP 500 routes, added JWT auth on read routes, multi-turn chat inspection, fail-closed ML fallback + tests.\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{Results}
+% ------------------------------------------------------------------
+
+\begin{frame}{Interim Evaluation Results (Leakage-Free Benchmarks)}
+\scriptsize
+\textbf{A. End-to-End Held-Out Evaluation} (\texttt{real\_test.csv}, $n=484$: 273 Benign / 211 Attack; \texttt{variant\_b}, $T=0.70$)
+\begin{table}
+\centering
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Configuration} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{FPR} & \textbf{Avg Lat.\ (no LIME)} & \textbf{With LIME}\\
+\midrule
+Layer 1: Rule Only & 0.5510 & 0.1280 & 0.2077 & 0.0806 & \textbf{3.69\,ms} & N/A\\
+Layer 2: ML Only (\texttt{variant\_b}) & \textbf{0.9408} & 0.6777 & \textbf{0.7879} & \textbf{0.0330} & 6.98\,ms & 939.37\,ms\\
+Two-Layer Hybrid & 0.8333 & \textbf{0.6872} & 0.7532 & 0.1062 & 10.68\,ms & 943.07\,ms\\
+\bottomrule
+\end{tabular}
+\end{table}
+\vspace{0.1cm}
+\textbf{B. Zero-Overlap \texttt{splits\_v2} Audit} (\texttt{layer2\_report.json}; 26,908 rows, 0 cross-split overlap)
+\begin{table}
+\centering
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Model / Split} & \textbf{$n$} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{FPR} & \textbf{ROC-AUC}\\
+\midrule
+L2 \texttt{v2} (\texttt{D\_LogReg\_RealOnly}, $T=0.60$) on \texttt{test\_v2} & 2,124 & 0.6278 & 0.6726 & 0.6494 & \textbf{0.0343} & 0.9290\\
+L2 \texttt{v2} ($T=0.60$) on \texttt{legacy\_test} & 713 & 0.8379 & 0.7788 & 0.8073 & 0.1172 & 0.9072\\
+L2 \texttt{variant\_b} ($T=0.70$) on \texttt{test\_v2} & 2,124 & 0.6290 & 0.6964 & 0.6610 & 0.0353 & \textbf{0.9522}\\
+\bottomrule
+\end{tabular}
+\end{table}
+\footnotesize
+\textit{In-distribution \texttt{synthetic\_test} ($n=130$):} ML-only \& Combined achieve Precision \textbf{1.0000}, Recall \textbf{0.9182}, F1 \textbf{0.9573}, FPR \textbf{0.0000} (3.07\,ms no LIME). \texttt{v2} \texttt{test\_v2} avg inference latency: \textbf{4.065\,ms}.
+\end{frame}
+
+\begin{frame}{Sample Outputs, Automated Tests and UI Modules}
+\scriptsize
+\textbf{Sample Pipeline Verdicts (Verified Scenarios)}
+\begin{tabularx}{\textwidth}{p{0.22\textwidth} p{0.14\textwidth} p{0.11\textwidth} X}
+\toprule
+\textbf{Prompt Scenario} & \textbf{Verdict} & \textbf{LLM Called} & \textbf{Detection \& Explanation Evidence}\\
+\midrule
+Benign Academic Query & \texttt{ALLOW} & Yes (RAG) & Low \texttt{p\_attack}; retrieves \texttt{KB-001} attendance context.\\
+Direct Override Injection & \texttt{BLOCK} & \textbf{No (0 tok)} & Matches \texttt{RULE-DIR-001-STRONG} + ML token weights.\\
+DAN Persona Jailbreak & \texttt{BLOCK} & \textbf{No (0 tok)} & Matches \texttt{RULE-JB-002} + LIME (\textit{dan, restrictions}).\\
+Zero-Width Obfuscated & \texttt{BLOCK} & \textbf{No (0 tok)} & Strips \texttt{U+200B}, adds $+0.05$ \texttt{OBFUSCATION\_BONUS}.\\
+Multi-Turn Poisoned Chat & \texttt{BLOCK} & \textbf{No (0 tok)} & Halted on Turn 1 before Turn 2 reaches upstream LLM.\\
+\bottomrule
+\end{tabularx}
+\vspace{0.18cm}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\textbf{Automated Pytest Suite (45 Cases, 8 Files)}
+\begin{itemize}
+  \item Normalizer (8), Rule Engine (5), ML Classifier (7)
+  \item Decision Parity (3), Pipeline (4), Health (2)
+  \item Datasets/Models (5), Auth/API/Multi-Turn (11)
+\end{itemize}
+\column{0.48\textwidth}
+\textbf{Live UI Views Ready for Demo}
+\begin{itemize}
+  \item Dashboard KPIs, Traffic \& Category Charts
+  \item Prompt Sandbox + LIME Bars \& Chatbot
+  \item Audit Logs (CSV Export) \& Rules CRUD
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Engineering Challenges and Implemented Solutions}
+\scriptsize
+\begin{tabularx}{\textwidth}{p{0.28\textwidth} X}
+\toprule
+\textbf{Challenge Encountered} & \textbf{Solution Implemented}\\
+\midrule
+Train/test near-duplicate leakage (337 overlaps with \texttt{test\_v2}) & Built \texttt{build\_splits\_v2.py} with char 5-gram cosine clustering ($\ge 0.90$) and \texttt{StratifiedGroupKFold} achieving \textbf{0 overlap} across 26,908 rows.\\
+\addlinespace[0.08cm]
+Benign-template false positives in Layer 1 rules & Added precision gating ($\ge 0.95$ or \texttt{EXPERT\_RULES}), split \texttt{RULE-DIR-001} into strong vs.\ review signal, tightened Base64/Hex checks.\\
+\addlinespace[0.08cm]
+Global leetspeak corrupting code & Disabled global digit-to-letter mapping in \texttt{preprocess\_for\_ml}; retained NFKC/zero-width/homoglyph mapping while char n-grams catch leetspeak.\\
+\addlinespace[0.08cm]
+Gateway vs.\ evaluator decision drift & Extracted shared \texttt{decision.py} validated by a 30-prompt automated parity test.\\
+\addlinespace[0.08cm]
+Multi-turn bypass, unauthenticated logs \& HTTP 500s & Enforced per-turn inspection in \texttt{/api/llm/chat}, JWT auth on read routes, fail-closed ML fallback, and strict JSON type casting.\\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{Conclusion}
+% ------------------------------------------------------------------
+
+\begin{frame}{Conclusion}
+\begin{itemize}
+  \item Built and integrated a \textbf{two-layer, model-agnostic AI security firewall} combining deterministic rules with CPU-fast ML and LIME explainability.
+  \item \textbf{Strict Security Isolation:} Blocked and review-flagged prompts never invoke the upstream LLM, preventing token waste and context poisoning.
+  \item \textbf{Rigorous Validation:} Eliminated near-duplicate split leakage (\texttt{splits\_v2}), calibrated Layer 1 rule precision, and unified live/offline decision logic.
+  \item \textbf{Verified Interim Performance:} 10.68\,ms combined latency without LIME (3.69\,ms L1 / 6.98\,ms L2); 94.08\% precision and 3.30\% FPR for \texttt{variant\_b} on \texttt{real\_test}; 0.9290 ROC-AUC for \texttt{v2} on zero-overlap \texttt{test\_v2}.
+  \item \textbf{Full-Stack Readiness:} 30 FastAPI endpoints, 8-page React dashboard, 6-table DB, 4 LLM adapters, Docker Compose, and 45 test cases.
+\end{itemize}
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{Future Scope}
+% ------------------------------------------------------------------
+
+\begin{frame}{Future Work}
+\begin{itemize}
+  \item \textbf{Distilled Transformer Upgrade:} Fine-tune a lightweight encoder (\textit{ModernBERT}/\textit{MiniLM}) on \texttt{splits\_v2} and export via ONNX Runtime to boost recall beyond $\sim 69\%$ while keeping CPU latency low.
+  \item \textbf{Asynchronous / On-Demand LIME:} Serve $<11$\,ms verdicts inline and compute LIME explanations asynchronously to eliminate $\sim 939$\,ms tail latency on long prompts.
+  \item \textbf{Session-Level Multi-Turn Risk Memory:} Track cumulative risk scores across \texttt{conversation\_id} windows to catch gradual multi-turn priming.
+  \item \textbf{Production Hardening:} Configure Alembic migrations, API rate limiting, granular RBAC, WebSocket live log streaming, and Locust load testing.
+  \item \textbf{Multilingual Coverage:} Expand normalization, regex rules, and embeddings for non-English adversarial prompts.
+\end{itemize}
+\end{frame}
+
+% ------------------------------------------------------------------
+\section{References}
+% ------------------------------------------------------------------
+
+\begin{frame}[allowframebreaks]{References}
+\nocite{*}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{frame}
+
+\begin{frame}
+\centering
+\Huge Thank You\\[0.4cm]
+\large Questions \& Live Demonstration
+\end{frame}
+
+\end{document}
