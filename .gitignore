@@ -55,3 +55,7 @@ Thumbs.db
 
 # Audit backups
 _backup_before_audit/
+
+# Raw external datasets
+DATABASE/Necent based DB/
+*.parquet
