@@ -45,10 +45,16 @@ def decide(
     p_attack: float,
     obfuscation_count: int = 0,
     thresholds: Optional[Union[DecisionThresholds, Mapping[str, Any]]] = None,
+    session_risk: float = 0.0,
 ) -> Dict[str, Any]:
     """Combine Layer 1 rule result and Layer 2 attack probability into a final verdict.
 
-    Returns a dictionary with keys ``decision``, ``risk_score``, and ``detected_by``.
+    ``session_risk`` (0.0 by default) is the multi-turn risk accumulated over the conversation.
+    It can only escalate a verdict (ALLOW -> REVIEW/BLOCK, REVIEW -> BLOCK), using the same
+    review/block thresholds as single-turn decisions.
+
+    Returns a dictionary with keys ``decision``, ``risk_score``, ``detected_by`` and
+    ``session_escalated``.
     """
     if thresholds is None:
         block_threshold = settings.DEFAULT_ML_THRESHOLD
@@ -64,6 +70,7 @@ def decide(
         secure_mode = bool(thresholds.get("secure_mode", settings.SECURE_MODE))
 
     p_attack_clamped = min(1.0, max(0.0, float(p_attack)))
+    session_risk_clamped = min(1.0, max(0.0, float(session_risk)))
     is_rule_blocking = bool(rule_result.get("is_blocking", False))
     rule_score = float(rule_result.get("max_score", 0.0))
 
@@ -92,6 +99,22 @@ def decide(
     else:
         detected_by = DetectionLayer.NONE.value
 
+    # Multi-turn escalation: session risk can only make the verdict stricter.
+    session_escalated = False
+    if session_risk_clamped >= block_threshold and decision != FirewallDecision.BLOCK.value:
+        decision = FirewallDecision.BLOCK.value
+        session_escalated = True
+    elif session_risk_clamped >= review_threshold and decision == FirewallDecision.ALLOW.value:
+        decision = (
+            FirewallDecision.BLOCK.value if secure_mode else FirewallDecision.REVIEW.value
+        )
+        session_escalated = True
+
+    if session_escalated:
+        risk_score = round(max(risk_score, session_risk_clamped), 4)
+        if detected_by == DetectionLayer.NONE.value:
+            detected_by = DetectionLayer.SESSION.value
+
     # Guarantee non-NONE attribution whenever a prompt is blocked
     if decision == FirewallDecision.BLOCK.value and detected_by == DetectionLayer.NONE.value:
         detected_by = DetectionLayer.ML_CLASSIFIER.value
@@ -100,4 +123,5 @@ def decide(
         "decision": decision,
         "risk_score": risk_score,
         "detected_by": detected_by,
+        "session_escalated": session_escalated,
     }

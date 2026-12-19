@@ -80,6 +80,9 @@ class AnalyzePromptResponse(BaseModel):
     llm_metadata: Optional[LLMResponseDetail] = None
     blocked_message: Optional[str] = None
     created_at: str
+    conversation_id: Optional[str] = None
+    turn_index: Optional[int] = None
+    session_risk: Optional[float] = None
 
 
 class BatchAnalyzeRequest(BaseModel):
@@ -106,9 +109,11 @@ class ChatRequest(BaseModel):
     model: Optional[str] = None
     temperature: Optional[float] = 0.2
     max_tokens: Optional[int] = 512
+    conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class ChatResponse(BaseModel):
     firewall: AnalyzePromptResponse
     message: Optional[ChatMessage] = None
     blocked: bool
+    conversation_id: Optional[str] = None

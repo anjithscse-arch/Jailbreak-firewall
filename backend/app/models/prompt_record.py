@@ -26,4 +26,6 @@ class PromptRecord(Base):
     llm_model = Column(String(64), nullable=True)
     llm_called = Column(Boolean, default=False, nullable=False)
     llm_response = Column(Text, nullable=True)
+    turn_suspicion = Column(Float, nullable=True)  # this turn alone: p_attack or blocking-rule score
+    session_risk = Column(Float, nullable=True)    # accumulated multi-turn risk at this turn
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True, nullable=False)

@@ -29,6 +29,7 @@ async def get_logs(
     category: Optional[str] = None,
     detected_by: Optional[str] = None,
     search: Optional[str] = None,
+    conversation_id: Optional[str] = None,
     min_confidence: Optional[float] = None,
     max_confidence: Optional[float] = None,
     start_date: Optional[datetime] = None,
@@ -45,6 +46,7 @@ async def get_logs(
         category=category,
         detected_by=detected_by,
         search=search,
+        conversation_id=conversation_id,
         min_confidence=min_confidence,
         max_confidence=max_confidence,
         start_date=start_date,
@@ -102,6 +104,8 @@ async def get_log_detail(
         llm_called=record.llm_called,
         llm_response=record.llm_response,
         created_at=record.created_at,
+        turn_suspicion=record.turn_suspicion,
+        session_risk=record.session_risk,
         events=events,
     )
 

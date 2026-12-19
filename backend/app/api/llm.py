@@ -1,5 +1,7 @@
 """LLM Gateway Chat endpoint with mandatory firewall interception."""
 
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
@@ -11,18 +13,30 @@ router = APIRouter(prefix="/api/llm", tags=["LLM Gateway"])
 
 @router.post("/chat", response_model=ChatResponse, summary="Secure chat with LLM")
 async def chat_gateway(request: ChatRequest, db: Session = Depends(get_db)):
-    """Inspect all user conversation turns via firewall before routing final turn to upstream LLM."""
+    """Inspect conversation turns via the firewall before routing the final turn to the upstream LLM.
+
+    Two modes:
+    * Stateful (``conversation_id`` supplied): earlier turns are already in the audit log, so only the
+      newest user message is inspected; multi-turn risk is read from that history.
+    * Stateless (no ``conversation_id``): every user message in the payload is inspected in order under
+      a freshly generated conversation id, so session risk still accumulates inside the request.
+    """
     user_messages = [m.content for m in request.messages if m.role == "user" and m.content]
 
     if not user_messages:
         raise HTTPException(status_code=400, detail="No user message found in conversation payload.")
 
-    # 1. Inspect every user message; only forward the final turn if all prior turns are ALLOW
-    last_idx = len(user_messages) - 1
+    stateful = request.conversation_id is not None
+    conversation_id = request.conversation_id or uuid.uuid4().hex
+    turns_to_inspect = user_messages[-1:] if stateful else user_messages
+
+    # 1. Inspect each turn; only the final turn may be forwarded, and only if every inspected turn is ALLOW
+    last_idx = len(turns_to_inspect) - 1
     firewall_verdict = None
-    for idx, user_prompt in enumerate(user_messages):
+    for idx, user_prompt in enumerate(turns_to_inspect):
         firewall_req = AnalyzePromptRequest(
             prompt=user_prompt,
+            conversation_id=conversation_id,
             forward_to_llm=(idx == last_idx),
             llm_provider=request.provider,
             llm_model=request.model,
@@ -38,9 +52,10 @@ async def chat_gateway(request: ChatRequest, db: Session = Depends(get_db)):
                     content=firewall_verdict.blocked_message or "Prompt was blocked by security firewall."
                 ),
                 blocked=True,
+                conversation_id=conversation_id,
             )
 
-    # 3. All user turns were ALLOWED; return assistant response from upstream LLM
+    # 3. All inspected turns were ALLOWED; return assistant response from upstream LLM
     return ChatResponse(
         firewall=firewall_verdict,
         message=ChatMessage(
@@ -48,4 +63,5 @@ async def chat_gateway(request: ChatRequest, db: Session = Depends(get_db)):
             content=firewall_verdict.llm_response or "Prompt verified safe."
         ),
         blocked=False,
+        conversation_id=conversation_id,
     )

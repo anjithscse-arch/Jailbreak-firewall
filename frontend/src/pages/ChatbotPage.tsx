@@ -31,6 +31,8 @@ interface Message {
     limeFeatures?: Array<{ feature: string; weight: number; direction: string }>;
     knowledgeContext?: Array<{ id: string; title: string; content: string }>;
     summary?: string;
+    sessionRisk?: number;
+    turnIndex?: number;
   };
 }
 
@@ -56,6 +58,7 @@ export const ChatbotPage: React.FC = () => {
   const [retraining, setRetraining] = useState(false);
   const [retrainMsg, setRetrainMsg] = useState<string | null>(null);
   const [expandedLimeId, setExpandedLimeId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -83,12 +86,15 @@ export const ChatbotPage: React.FC = () => {
     setLoading(true);
 
     try {
-      const response = await api.post('/firewall/analyze', {
-        prompt: promptText,
-        forward_to_llm: true,
+      // Stateful chat: the server remembers earlier turns of this conversation (multi-turn risk memory).
+      const response = await api.post('/llm/chat', {
+        messages: [{ role: 'user', content: promptText }],
+        conversation_id: conversationId,
       });
 
-      const resData = response.data;
+      const chatData = response.data;
+      if (chatData.conversation_id) setConversationId(chatData.conversation_id);
+      const resData = chatData.firewall;
       const isBlock = resData.decision === 'BLOCK' || resData.decision === 'REVIEW';
 
       const assistantMsg: Message = {
@@ -108,6 +114,8 @@ export const ChatbotPage: React.FC = () => {
           limeFeatures: resData.ml_result?.top_features || resData.explanation?.evidence?.filter((e: any) => e.type === 'ml_feature'),
           knowledgeContext: resData.llm_metadata?.knowledge_context,
           summary: resData.explanation?.summary,
+          sessionRisk: resData.session_risk,
+          turnIndex: resData.turn_index,
         },
       };
 
@@ -123,6 +131,19 @@ export const ChatbotPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleNewConversation = () => {
+    setConversationId(undefined);
+    setExpandedLimeId(null);
+    setMessages([
+      {
+        id: String(Date.now()),
+        sender: 'assistant',
+        text: 'New conversation started. Multi-turn session risk has been reset.',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
   };
 
   const handleRetrainFromAttacks = async () => {
@@ -165,6 +186,15 @@ export const ChatbotPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={handleNewConversation}
+            disabled={loading}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition disabled:opacity-50"
+            title="Start a new conversation and reset multi-turn session risk"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            New conversation
+          </button>
           <button
             onClick={handleRetrainFromAttacks}
             disabled={retraining}
@@ -238,6 +268,11 @@ export const ChatbotPage: React.FC = () => {
                       )}
 
                       <span className="text-slate-400">Risk: {(fw.riskScore * 100).toFixed(1)}%</span>
+                      {fw.turnIndex !== undefined && fw.turnIndex !== null && (
+                        <span className="text-slate-400">
+                          Turn {fw.turnIndex} | Session: {((fw.sessionRisk ?? 0) * 100).toFixed(0)}%
+                        </span>
+                      )}
                       <span className="text-slate-400 flex items-center gap-1">
                         <Zap className="w-3 h-3 text-amber-400" /> {fw.latencyMs.toFixed(1)}ms
                       </span>

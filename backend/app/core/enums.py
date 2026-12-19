@@ -29,6 +29,7 @@ class DetectionLayer(str, Enum):
     RULE_ENGINE = "RULE_ENGINE"
     ML_CLASSIFIER = "ML_CLASSIFIER"
     BOTH = "BOTH"
+    SESSION = "SESSION"
     NONE = "NONE"
 
 

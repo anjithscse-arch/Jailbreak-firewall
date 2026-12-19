@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     SECURE_MODE: bool = False
     BINARY_MODEL_VARIANT: str = "variant_b"
 
+    # Session-level multi-turn risk memory (see app/services/session_risk.py)
+    SESSION_ENABLED: bool = True
+    SESSION_WINDOW_TURNS: int = 6      # current turn + up to 5 earlier turns
+    SESSION_DECAY: float = 0.6         # weight multiplier per turn of age
+    SESSION_NOISE_FLOOR: float = 0.50  # Layer 2 scores ordinary benign prompts around 0.35 (up to ~0.53), so only review-level turns may accumulate
+
     # LLM Gateway
     LLM_PROVIDER: str = "mock"  # mock | ollama | openai | rest
     OLLAMA_BASE_URL: str = "http://localhost:11434"

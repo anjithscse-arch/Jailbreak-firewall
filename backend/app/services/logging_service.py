@@ -34,6 +34,9 @@ class LoggingService:
         llm_model: Optional[str] = None,
         llm_called: bool = False,
         llm_response: Optional[str] = None,
+        turn_suspicion: Optional[float] = None,
+        session_risk: Optional[float] = None,
+        session_escalated: bool = False,
     ) -> PromptRecord:
         """Persist prompt transaction and associated detection events."""
         # Prompt sanitization according to privacy policy
@@ -57,6 +60,8 @@ class LoggingService:
             llm_model=llm_model,
             llm_called=llm_called,
             llm_response=llm_response,
+            turn_suspicion=turn_suspicion,
+            session_risk=session_risk,
             created_at=datetime.now(timezone.utc),
         )
 
@@ -94,6 +99,20 @@ class LoggingService:
             )
             db.add(event)
 
+        if session_escalated:
+            db.add(DetectionEvent(
+                request_id=request_id,
+                rule_id=None,
+                detection_layer="SESSION",
+                category="MULTI_TURN_MANIPULATION",
+                severity="HIGH" if decision == "BLOCK" else "MEDIUM",
+                confidence=float(session_risk or 0.0),
+                reason=f"Accumulated multi-turn session risk {float(session_risk or 0.0):.2f} escalated this turn",
+                matched_text_hash=None,
+                matched_text_redacted=None,
+                created_at=datetime.now(timezone.utc),
+            ))
+
         db.commit()
         db.refresh(record)
         return record
@@ -107,6 +126,7 @@ class LoggingService:
         category: Optional[str] = None,
         detected_by: Optional[str] = None,
         search: Optional[str] = None,
+        conversation_id: Optional[str] = None,
         min_confidence: Optional[float] = None,
         max_confidence: Optional[float] = None,
         start_date: Optional[datetime] = None,
@@ -123,6 +143,8 @@ class LoggingService:
             query = query.filter(PromptRecord.detected_by == detected_by.upper())
         if search:
             query = query.filter(PromptRecord.redacted_prompt.ilike(f"%{search}%"))
+        if conversation_id:
+            query = query.filter(PromptRecord.conversation_id == conversation_id)
         if min_confidence is not None:
             query = query.filter(PromptRecord.confidence >= min_confidence)
         if max_confidence is not None:

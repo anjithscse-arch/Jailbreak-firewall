@@ -207,6 +207,7 @@ export const LogsPage: React.FC = () => {
             <option value="RULE_ENGINE">RULE ENGINE</option>
             <option value="ML_CLASSIFIER">ML CLASSIFIER</option>
             <option value="BOTH">BOTH LAYERS</option>
+            <option value="SESSION">SESSION RISK (MULTI-TURN)</option>
             <option value="NONE">NONE</option>
           </select>
 

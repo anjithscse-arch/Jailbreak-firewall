@@ -28,6 +28,8 @@ export interface PromptRecord {
   llm_model?: string;
   llm_called: boolean;
   created_at: string;
+  turn_suspicion?: number;
+  session_risk?: number;
 }
 
 export interface LogDetail extends PromptRecord {

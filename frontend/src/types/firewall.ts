@@ -52,7 +52,7 @@ export interface AnalyzePromptResponse {
   confidence: number;
   risk_score: number;
   processing_time_ms: number;
-  detected_by: 'RULE_ENGINE' | 'ML_CLASSIFIER' | 'BOTH' | 'NONE';
+  detected_by: 'RULE_ENGINE' | 'ML_CLASSIFIER' | 'BOTH' | 'SESSION' | 'NONE';
   normalized_prompt?: string;
   matched_rules: MatchedRule[];
   ml_result?: MLResult;
@@ -61,6 +61,9 @@ export interface AnalyzePromptResponse {
   llm_metadata?: LLMResponseDetail;
   blocked_message?: string;
   created_at: string;
+  conversation_id?: string;
+  turn_index?: number;
+  session_risk?: number;
 }
 
 export interface AnalyzePromptRequest {

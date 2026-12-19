@@ -37,6 +37,7 @@ class ContinuousLearningService:
         blocked_records = (
             db.query(PromptRecord)
             .filter(PromptRecord.decision == "BLOCK")
+            .filter(PromptRecord.detected_by != "SESSION")
             .filter(PromptRecord.redacted_prompt.isnot(None))
             .all()
         )

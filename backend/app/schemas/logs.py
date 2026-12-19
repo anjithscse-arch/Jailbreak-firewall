@@ -38,6 +38,8 @@ class PromptRecordResponse(BaseModel):
     llm_model: Optional[str]
     llm_called: bool
     created_at: datetime
+    turn_suspicion: Optional[float] = None
+    session_risk: Optional[float] = None
 
     class Config:
         from_attributes = True

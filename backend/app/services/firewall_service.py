@@ -13,6 +13,7 @@ from app.core.constants import (
     DEFAULT_REVIEW_MESSAGE,
 )
 from app.services.decision import DecisionThresholds, compute_p_attack, decide
+from app.services.session_risk import compute_session_risk, load_prior_scores, turn_suspicion
 from app.services.preprocessing_service import preprocessing_service
 from app.services.rule_engine_service import rule_engine_service
 from app.services.ml_classifier_service import ml_classifier_service
@@ -87,11 +88,22 @@ class FirewallService:
             review_threshold=self.review_threshold,
             secure_mode=self.secure_mode,
         )
+
+        # Step 4b: Multi-turn memory. Only when the caller identifies a conversation and an audit DB is present.
+        this_turn_suspicion = turn_suspicion(p_attack, rule_result)
+        session_risk = None
+        turn_index = None
+        if db is not None and request.conversation_id and settings.SESSION_ENABLED:
+            prior_scores = load_prior_scores(db, request.conversation_id)
+            turn_index = len(prior_scores) + 1
+            session_risk = compute_session_risk([this_turn_suspicion] + prior_scores)
+
         verdict = decide(
             rule_result=rule_result,
             p_attack=p_attack,
             obfuscation_count=obfuscation_count,
             thresholds=thresholds,
+            session_risk=session_risk or 0.0,
         )
         decision = verdict["decision"]
         risk_score = verdict["risk_score"]
@@ -131,6 +143,10 @@ class FirewallService:
             blocked_msg = None
             attack_category = AttackCategory.BENIGN.value
             confidence = round(1.0 - p_attack, 4)
+
+        if verdict.get("session_escalated"):
+            attack_category = AttackCategory.MULTI_TURN_MANIPULATION.value
+            confidence = max(confidence, session_risk or 0.0)
 
         # Step 6: Upstream LLM Dispatch (Strict Barrier Guarantee)
         llm_content = None
@@ -175,6 +191,13 @@ class FirewallService:
             metadata=prep_result,
         )
 
+        if verdict.get("session_escalated"):
+            explanation["reasons"].insert(
+                0,
+                f"Session risk {session_risk:.2f} reached the {decision} threshold after {turn_index} turns: "
+                "several individually borderline messages in this conversation add up.",
+            )
+
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
         # Step 8: Database Audit Log
@@ -197,6 +220,9 @@ class FirewallService:
                 llm_model=request.llm_model,
                 llm_called=llm_called,
                 llm_response=llm_content,
+                turn_suspicion=this_turn_suspicion,
+                session_risk=session_risk,
+                session_escalated=bool(verdict.get("session_escalated")),
             )
 
         return AnalyzePromptResponse(
@@ -216,6 +242,9 @@ class FirewallService:
             llm_metadata=llm_detail,
             blocked_message=blocked_msg,
             created_at=created_at_iso,
+            conversation_id=request.conversation_id,
+            turn_index=turn_index,
+            session_risk=session_risk,
         )
 
 
