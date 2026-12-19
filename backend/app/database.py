@@ -1,23 +1,65 @@
 """Database engine, declarative base, and session management."""
 
-from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
-from typing import Generator
 import logging
+import os
+from pathlib import Path
+from typing import Generator
+from urllib.parse import urlencode
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+_target_logged = False
+
+
+def resolve_database_url(url: str, base_dir: Path) -> str:
+    """Resolve relative SQLite file URLs against base_dir so the DB path does not depend on cwd."""
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "sqlite":
+        return url
+
+    db_path = parsed.database
+    if not db_path or db_path == ":memory:":
+        return url
+
+    if Path(db_path).is_absolute() or db_path.startswith("/") or os.path.isabs(db_path):
+        return url
+
+    resolved = (Path(base_dir) / db_path).resolve().as_posix()
+    resolved_url = f"{parsed.drivername}:///{resolved}"
+    if parsed.query:
+        resolved_url = f"{resolved_url}?{urlencode(parsed.query, doseq=True)}"
+    return resolved_url
+
+
+def format_database_target(url: str) -> str:
+    """Format a credential-safe single-line description of the active database target."""
+    parsed = make_url(url)
+    dialect = parsed.get_backend_name()
+    if dialect == "sqlite":
+        db_path = parsed.database or ":memory:"
+        if db_path != ":memory:":
+            db_path = str(Path(db_path).resolve())
+        return f"Database target: dialect=sqlite path={db_path}"
+    host = parsed.host or ""
+    dbname = parsed.database or ""
+    return f"Database target: dialect={dialect} host={host} db={dbname}"
+
+
+RESOLVED_DATABASE_URL = resolve_database_url(settings.DATABASE_URL, settings.BASE_DIR)
 
 # Configure connect_args based on DB dialect
 connect_args = {}
-if settings.DATABASE_URL.startswith("sqlite"):
+if RESOLVED_DATABASE_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
 
 engine = create_engine(
-    settings.DATABASE_URL,
+    RESOLVED_DATABASE_URL,
     connect_args=connect_args,
-    echo=settings.DEBUG and settings.DATABASE_URL.startswith("sqlite") and False,
+    echo=settings.DEBUG and RESOLVED_DATABASE_URL.startswith("sqlite") and False,
     pool_pre_ping=True
 )
 
@@ -72,6 +114,10 @@ def ensure_session_columns(target_engine=engine):
 
 def init_db():
     """Create tables if they do not already exist."""
+    global _target_logged
+    if not _target_logged:
+        logger.info(format_database_target(RESOLVED_DATABASE_URL))
+        _target_logged = True
     try:
         # Import models so Base has metadata registered
         import app.models  # noqa: F401

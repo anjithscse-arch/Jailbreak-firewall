@@ -55,6 +55,7 @@ Thumbs.db
 
 # Audit backups
 _backup_before_audit/
+backups/
 
 # Raw external datasets
 DATABASE/Necent based DB/
