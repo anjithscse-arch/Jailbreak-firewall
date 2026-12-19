@@ -1,9 +1,10 @@
 """DetectionEvent database model."""
 
 from datetime import datetime, timezone
-from sqlalchemy import CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import CheckConstraint, Column, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 from app.database import Base
+from app.db_types import UTCDateTime
 
 
 class DetectionEvent(Base):
@@ -34,7 +35,7 @@ class DetectionEvent(Base):
     reason = Column(Text, nullable=False)
     matched_text_hash = Column(String(64), nullable=True)
     matched_text_redacted = Column(String(255), nullable=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
     record = relationship(
         "PromptRecord",

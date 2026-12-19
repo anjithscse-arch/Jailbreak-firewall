@@ -1,8 +1,9 @@
 """User database model for administrator authentication."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, Column, Integer, String
 from app.database import Base
+from app.db_types import UTCDateTime
 
 
 class User(Base):
@@ -20,5 +21,5 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     role = Column(String(32), default="admin", nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
-    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)

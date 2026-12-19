@@ -93,7 +93,7 @@ class MetricsService:
         }
 
     def get_timeline(self, db: Session, hours: int = 24) -> List[Dict[str, Any]]:
-        """Generate time-series request buckets."""
+        """Generate time-series request buckets grouped by hour in UTC."""
         now = datetime.now(timezone.utc)
         start_time = now - timedelta(hours=hours)
 

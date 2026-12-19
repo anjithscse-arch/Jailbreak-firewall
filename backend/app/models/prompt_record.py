@@ -1,9 +1,10 @@
 """PromptRecord audit log model."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Float, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, Column, Float, Integer, String, Text
 from sqlalchemy.orm import relationship
 from app.database import Base
+from app.db_types import UTCDateTime
 
 
 class PromptRecord(Base):
@@ -39,7 +40,7 @@ class PromptRecord(Base):
     llm_response = Column(Text, nullable=True)
     turn_suspicion = Column(Float, nullable=True)  # this turn alone: p_attack or blocking-rule score
     session_risk = Column(Float, nullable=True)    # accumulated multi-turn risk at this turn
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True, nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), index=True, nullable=False)
 
     events = relationship(
         "DetectionEvent",

@@ -1,8 +1,9 @@
 """Detection rule database model."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Float, Integer, String, Text, text
+from sqlalchemy import Boolean, CheckConstraint, Column, Float, Integer, String, Text, text
 from app.database import Base
+from app.db_types import UTCDateTime
 
 
 class DetectionRule(Base):
@@ -30,5 +31,5 @@ class DetectionRule(Base):
     enabled = Column(Boolean, default=True, index=True, nullable=False)
     case_sensitive = Column(Boolean, default=False, nullable=False)
     created_by = Column(String(64), default="system", nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
-    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)

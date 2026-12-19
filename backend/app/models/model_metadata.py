@@ -1,8 +1,9 @@
 """ModelMetadata database model."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime
+from sqlalchemy import Column, Integer, String, Float, Boolean
 from app.database import Base
+from app.db_types import UTCDateTime
 
 
 class ModelMetadata(Base):
@@ -17,6 +18,6 @@ class ModelMetadata(Base):
     precision = Column(Float, nullable=True)
     recall = Column(Float, nullable=True)
     f1_score = Column(Float, nullable=True)
-    trained_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    trained_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     artifact_path = Column(String(255), nullable=False)
     active = Column(Boolean, default=True, nullable=False)

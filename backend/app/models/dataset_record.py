@@ -1,8 +1,9 @@
 """Dataset record database model."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Text, DateTime
+from sqlalchemy import Column, Integer, String, Text
 from app.database import Base
+from app.db_types import UTCDateTime
 
 
 class DatasetRecord(Base):
@@ -15,4 +16,4 @@ class DatasetRecord(Base):
     row_count = Column(Integer, default=0, nullable=False)
     class_distribution = Column(Text, nullable=False)  # JSON string
     validation_status = Column(String(32), default="VALID", nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
