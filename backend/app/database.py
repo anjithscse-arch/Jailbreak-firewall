@@ -51,24 +51,59 @@ def format_database_target(url: str) -> str:
 
 RESOLVED_DATABASE_URL = resolve_database_url(settings.DATABASE_URL, settings.BASE_DIR)
 
-# Configure connect_args based on DB dialect
-connect_args = {}
-if RESOLVED_DATABASE_URL.startswith("sqlite"):
-    connect_args = {"check_same_thread": False}
 
-engine = create_engine(
-    RESOLVED_DATABASE_URL,
-    connect_args=connect_args,
-    echo=settings.DEBUG and RESOLVED_DATABASE_URL.startswith("sqlite") and False,
-    pool_pre_ping=True
-)
+def _is_sqlite_memory_url(url: str) -> bool:
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "sqlite":
+        return False
+    db_path = parsed.database
+    if not db_path or db_path == ":memory:":
+        return True
+    mode = parsed.query.get("mode")
+    if isinstance(mode, (list, tuple)):
+        return "memory" in mode
+    return mode == "memory"
 
-if RESOLVED_DATABASE_URL.startswith("sqlite"):
-    @event.listens_for(engine, "connect")
-    def _set_sqlite_pragma(dbapi_connection, connection_record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
+
+def create_app_engine(url: str, echo: bool = False):
+    """Create a SQLAlchemy engine configured for PI_fireWall.
+
+    For SQLite file databases this enables WAL mode, synchronous=NORMAL,
+    foreign_keys=ON, busy_timeout=5000, and driver timeout=15s. WAL is skipped
+    for :memory: databases. Always back up SQLite files via Python's
+    sqlite3.Connection.backup() API rather than raw file copying so -wal/-shm
+    sidecar state is included consistently.
+    """
+    parsed = make_url(url)
+    is_sqlite = parsed.get_backend_name() == "sqlite"
+    is_memory = _is_sqlite_memory_url(url)
+
+    connect_args = {}
+    if is_sqlite:
+        connect_args = {"check_same_thread": False, "timeout": 15}
+
+    eng = create_engine(
+        url,
+        connect_args=connect_args,
+        echo=echo,
+        pool_pre_ping=True,
+    )
+
+    if is_sqlite:
+        @event.listens_for(eng, "connect")
+        def _set_sqlite_pragma(dbapi_connection, connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            if not is_memory:
+                cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            cursor.close()
+
+    return eng
+
+
+engine = create_app_engine(RESOLVED_DATABASE_URL)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

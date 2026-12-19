@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.core.enums import AttackCategory, FirewallDecision
@@ -66,19 +67,21 @@ class FirewallService:
         request_id = str(uuid.uuid4())
         created_at_iso = datetime.now(timezone.utc).isoformat()
 
-        # Step 1: Preprocessing & Normalization
-        prep_result = preprocessing_service.preprocess(request.prompt)
-        normalized_text = prep_result["normalized_text"]
+        def _preprocess_and_detect():
+            prep = preprocessing_service.preprocess(request.prompt)
+            norm = prep["normalized_text"]
+            rules = rule_engine_service.detect(
+                original_text=request.prompt,
+                normalized_text=norm,
+                metadata=prep,
+            )
+            return prep, norm, rules
 
-        # Step 2: Layer 1 - Deterministic Rule Engine
-        rule_result = rule_engine_service.detect(
-            original_text=request.prompt,
-            normalized_text=normalized_text,
-            metadata=prep_result
-        )
+        # Step 1 & 2: Preprocessing, Normalization & Layer 1 - Deterministic Rule Engine
+        prep_result, normalized_text, rule_result = await run_in_threadpool(_preprocess_and_detect)
 
         # Step 3: Layer 2 - Machine Learning Classifier (receives raw prompt; applies unified preprocess_for_ml)
-        ml_result = ml_classifier_service.predict(request.prompt)
+        ml_result = await run_in_threadpool(ml_classifier_service.predict, request.prompt)
 
         # Step 4: Unified Hybrid Decision Function
         p_attack = compute_p_attack(ml_result)
@@ -90,11 +93,13 @@ class FirewallService:
         )
 
         # Step 4b: Multi-turn memory. Only when the caller identifies a conversation and an audit DB is present.
+        # DB session safety: each awaited threadpool call executes sequentially on this request's Session
+        # (never concurrently from two threads); SQLite uses check_same_thread=False.
         this_turn_suspicion = turn_suspicion(p_attack, rule_result)
         session_risk = None
         turn_index = None
         if db is not None and request.conversation_id and settings.SESSION_ENABLED:
-            prior_scores = load_prior_scores(db, request.conversation_id)
+            prior_scores = await run_in_threadpool(load_prior_scores, db, request.conversation_id)
             turn_index = len(prior_scores) + 1
             session_risk = compute_session_risk([this_turn_suspicion] + prior_scores)
 
@@ -200,9 +205,10 @@ class FirewallService:
 
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
-        # Step 8: Database Audit Log
+        # Step 8: Database Audit Log (awaited sequentially so Session is never shared across concurrent threads)
         if db:
-            logging_service.record_prompt_transaction(
+            await run_in_threadpool(
+                logging_service.record_prompt_transaction,
                 db=db,
                 request_id=request_id,
                 prompt=request.prompt,

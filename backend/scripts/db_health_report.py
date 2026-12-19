@@ -63,9 +63,17 @@ def _make_readonly_engine(url_str: str):
         if not db_path.exists():
             raise FileNotFoundError(f"SQLite database file not found: {db_path}")
         uri = f"file:{quote(db_path.as_posix(), safe='/:')}?mode=ro"
+        wal_path = Path(f"{db_path}-wal")
 
         def _connect_ro():
-            return sqlite3.connect(uri, uri=True, check_same_thread=False)
+            try:
+                return sqlite3.connect(uri, uri=True, check_same_thread=False)
+            except sqlite3.OperationalError:
+                # Fall back to immutable=1 only when no -wal sidecar exists.
+                if wal_path.exists():
+                    raise
+                imm_uri = f"file:{quote(db_path.as_posix(), safe='/:')}?immutable=1"
+                return sqlite3.connect(imm_uri, uri=True, check_same_thread=False)
 
         return create_engine("sqlite://", creator=_connect_ro, poolclass=NullPool), True, str(db_path)
 

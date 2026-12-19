@@ -1,7 +1,8 @@
 """Rule Engine Service managing rule storage, in-memory caching, and Layer 1 inspection."""
 
+import threading
 import time
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 from sqlalchemy.orm import Session
 import logging
 
@@ -17,23 +18,34 @@ logger = logging.getLogger(__name__)
 class RuleEngineService:
     """Singleton service for high-performance Layer 1 deterministic inspection."""
 
-    def __init__(self):
+    def __init__(self, session_factory: Optional[Callable[[], Session]] = None):
         self.matcher = RuleMatcher()
         self.scorer = RuleScorer()
+        self._session_factory = session_factory
+        self._lock = threading.Lock()
         self._cached_rules: List[Dict[str, Any]] = []
         self._last_loaded: float = 0
 
     def get_rules(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
-        """Retrieve active detection rules from cache or database."""
+        """Retrieve active detection rules from cache or database (double-checked lock)."""
         now = time.time()
-        # Refresh cache if empty or forced or older than 60 seconds
-        if not self._cached_rules or force_refresh or (now - self._last_loaded > 60):
+        cached = self._cached_rules
+        if cached and not force_refresh and (now - self._last_loaded <= 60):
+            return cached
+
+        with self._lock:
+            now = time.time()
+            cached = self._cached_rules
+            if cached and not force_refresh and (now - self._last_loaded <= 60):
+                return cached
+
             try:
-                db: Session = SessionLocal()
+                factory = self._session_factory or SessionLocal
+                db: Session = factory()
                 try:
                     db_rules = db.query(DetectionRule).filter(DetectionRule.enabled == True).all()
                     if db_rules:
-                        self._cached_rules = [
+                        new_rules = [
                             {
                                 "rule_code": r.rule_code,
                                 "name": r.name,
@@ -53,15 +65,16 @@ class RuleEngineService:
                         ]
                     else:
                         # Fallback to default in-memory rules if database not yet seeded
-                        self._cached_rules = DEFAULT_RULES
+                        new_rules = list(DEFAULT_RULES)
+                    self._cached_rules = new_rules
                     self._last_loaded = now
                 finally:
                     db.close()
             except Exception as e:
                 logger.warning(f"Could not load rules from database, using built-in defaults: {e}")
-                self._cached_rules = DEFAULT_RULES
+                self._cached_rules = list(DEFAULT_RULES)
 
-        return self._cached_rules
+            return self._cached_rules
 
     def reload_rules(self):
         """Force cache invalidation and reload."""

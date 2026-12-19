@@ -1,6 +1,7 @@
 """Pattern matching engine with pre-compiled regex cache and structural evaluators."""
 
 import re
+import threading
 import time
 from typing import List, Dict, Any, Optional
 from app.core.enums import PatternType, RuleSeverity
@@ -13,14 +14,21 @@ class RuleMatcher:
 
     def __init__(self):
         self._compiled_cache: Dict[str, re.Pattern] = {}
+        self._cache_lock = threading.Lock()
 
     def get_or_compile_regex(self, pattern: str, case_sensitive: bool = False) -> re.Pattern:
         """Cache compiled regular expressions to eliminate per-request compilation overhead."""
         key = f"{case_sensitive}:{pattern}"
-        if key not in self._compiled_cache:
-            flags = 0 if case_sensitive else re.IGNORECASE
-            self._compiled_cache[key] = re.compile(pattern, flags)
-        return self._compiled_cache[key]
+        compiled = self._compiled_cache.get(key)
+        if compiled is not None:
+            return compiled
+        with self._cache_lock:
+            compiled = self._compiled_cache.get(key)
+            if compiled is None:
+                flags = 0 if case_sensitive else re.IGNORECASE
+                compiled = re.compile(pattern, flags)
+                self._compiled_cache[key] = compiled
+            return compiled
 
     def match_rule(
         self,
