@@ -4,15 +4,15 @@ services:
     container_name: firewall-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: firewall_user
-      POSTGRES_PASSWORD: firewall_password
+      POSTGRES_USER: ${POSTGRES_USER:-firewall_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: firewall_db
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U firewall_user -d firewall_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-firewall_user} -d firewall_db"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -30,8 +30,10 @@ services:
       APP_NAME: "AI Prompt Injection and Jailbreak Detection Firewall"
       ENVIRONMENT: production
       DEBUG: "false"
-      DATABASE_URL: postgresql://firewall_user:firewall_password@postgres:5432/firewall_db
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-super-secret-key-for-prod-deployment}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-firewall_user}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/firewall_db
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}

@@ -16,7 +16,7 @@ pip install -r requirements.txt
 ```bash
 python -m app.seed.seed_database
 ```
-*Initializes SQLite database, registers default administrator (`admin` / `admin123`), seeds Layer 1 rules, and compiles initial ML artifacts.*
+*Initializes SQLite database, registers administrator (`admin` / see `ADMIN_PASSWORD` in your `.env`), seeds Layer 1 rules, and compiles initial ML artifacts.*
 
 ### Step 3: Start FastAPI Backend
 ```bash

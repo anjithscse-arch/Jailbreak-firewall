@@ -6,7 +6,7 @@ import axios from 'axios';
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -108,12 +108,12 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Academic Demonstration Note */}
+          {/* Administrator Credentials Note */}
           <div className="pt-4 border-t border-slate-800 text-[11px] font-mono text-slate-500 text-center space-y-1">
-            <div>Default Seed Credentials:</div>
+            <div>Administrator Access</div>
             <div className="text-slate-400">
-              Username: <code className="text-blue-400">admin</code> | Password:{' '}
-              <code className="text-blue-400">admin123</code>
+              See <code className="text-blue-400">ADMIN_USERNAME</code> /{' '}
+              <code className="text-blue-400">ADMIN_PASSWORD</code> in your <code className="text-blue-400">.env</code>.
             </div>
           </div>
         </div>

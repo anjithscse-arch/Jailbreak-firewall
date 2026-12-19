@@ -197,8 +197,8 @@ npm run dev
 *Frontend runs at **http://localhost:5173**.*
 
 ### Default Administrator Credentials
-- **Username**: `admin`
-- **Password**: `admin123`
+- **Username**: `admin` (or `ADMIN_USERNAME` in `.env`)
+- **Password**: see `ADMIN_PASSWORD` in your `.env`
 
 ---
 
@@ -271,7 +271,7 @@ pytest -v
 Follow this structured workflow during project evaluation or college capstone presentations:
 
 1. **Open Dashboard**: Navigate to `http://localhost:5173`.
-2. **Log In**: Click Sign In and authenticate using `admin` / `admin123`.
+2. **Log In**: Click Sign In and authenticate using `admin` / see `ADMIN_PASSWORD` in your `.env`.
 3. **Inspect KPI Cards**: Point out the live telemetry: Total Prompts, Blocked Threats, Allowed Queries, and Average Latency (~12ms).
 4. **Open Sandbox**: Click **Analyze Sandbox** in the left sidebar.
 5. **Submit Benign Test**: Click the **"Benign: Binary Search"** preset button and click **Analyze & Send**.

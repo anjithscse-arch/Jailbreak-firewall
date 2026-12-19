@@ -521,5 +521,5 @@ cd c:\Users\Anjith S\Desktop\PI_fireWall\backend
 # 4. Start Frontend Dashboard (Terminal 2)
 cd c:\Users\Anjith S\Desktop\PI_fireWall\frontend
 npm run dev
-# Dashboard URL: http://localhost:5173  (Login: admin / admin123)
+# Dashboard URL: http://localhost:5173  (Login: admin / see ADMIN_PASSWORD in your .env)
 ```

@@ -8,7 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 
 from app.config import settings
-from app.database import init_db
+from app.core.startup_checks import validate_security_settings
+from app.database import SessionLocal, init_db
 from app.api import api_router
 from app.core.exceptions import FirewallException
 
@@ -23,17 +24,41 @@ logger = logging.getLogger("firewall.main")
 async def lifespan(app: FastAPI):
     """Application startup and shutdown lifecycle handler."""
     logger.info(f"Starting {settings.APP_NAME} v{settings.VERSION}...")
-    try:
-        # Initialize DB tables
-        init_db()
-        logger.info("Database schema ready.")
 
-        # Seed initial rules & model if needed
-        from app.seed.seed_database import seed_all
-        seed_all()
-        logger.info("Database seed validation completed.")
-    except Exception as e:
-        logger.error(f"Startup initialization encountered error: {e}")
+    # 1. Validate security settings before touching the DB or serving traffic.
+    errors, warnings = validate_security_settings(settings)
+    for warning in warnings:
+        logger.warning(f"Security configuration warning: {warning}")
+    if errors:
+        for err in errors:
+            logger.error(f"Security configuration error: {err}")
+        raise RuntimeError("Startup security validation failed: " + "; ".join(errors))
+
+    # 2. Initialize/migrate DB schema once (always fail fast on DB error).
+    init_db()
+    logger.info("Database schema ready.")
+
+    # 3. Optionally seed rules, datasets, admin, and reconcile model registry.
+    from app.seed.seed_database import check_default_admin_password, seed_all
+
+    if settings.SEED_ON_STARTUP:
+        try:
+            seed_all(run_init=False)
+            logger.info("Database seed validation completed.")
+        except Exception as e:
+            if settings.is_production:
+                logger.error(f"Startup seeding failed in production: {e}")
+                raise
+            logger.error(f"Startup seeding encountered error (continuing in development): {e}")
+    else:
+        logger.info("SEED_ON_STARTUP is false; skipping startup seeding.")
+
+    # 4. Always check whether the admin account still uses the default dev password.
+    db = SessionLocal()
+    try:
+        check_default_admin_password(db)
+    finally:
+        db.close()
 
     yield
 

@@ -23,7 +23,7 @@ COPY . .
 # Ensure artifacts and upload directories exist
 RUN mkdir -p /app/app/ml/artifacts /app/reports /app/uploads /app/data
 
-# Run seed script on startup then launch uvicorn
+# Launch uvicorn (migrations and optional seeding run once in FastAPI lifespan)
 EXPOSE 8000
 
-CMD ["sh", "-c", "python -m app.seed.seed_database && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -12,7 +12,7 @@ Authenticates administrator credentials and returns a signed JWT bearer token.
   ```json
   {
     "username": "admin",
-    "password": "admin123"
+    "password": "<see ADMIN_PASSWORD in your .env>"
   }
   ```
 - **Response `200 OK`**:

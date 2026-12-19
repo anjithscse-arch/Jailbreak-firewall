@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "change-this-super-secret-key-in-production-minimum-32-chars-entropy"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = ""
+    SEED_ON_STARTUP: bool = True
 
     # Detection & Risk Scoring
     # Default remains variant_b (T=0.70) because v2 did not beat variant_b on validation (Step 9 rule).
@@ -70,6 +73,10 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore"
     )
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() in {"production", "prod"}
 
     @property
     def BASE_DIR(self) -> Path:

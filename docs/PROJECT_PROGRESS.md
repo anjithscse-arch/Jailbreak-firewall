@@ -785,7 +785,7 @@ All configuration is in `.env` (loaded by `pydantic-settings`):
 | Academic Documentation Suite | Done | Report, architecture, pseudocode, slides |
 | Presentation Materials | Done | .pptx file + slide content MD |
 | All 4 Individual Module Pseudocodes | Done | Algorithms 1-4 with viva defense points |
-| Default Admin Credentials | Done | username: admin, password: admin123 |
+| Default Admin Credentials | Done | username: admin, password: see ADMIN_PASSWORD in your .env |
 
 ---
 
@@ -866,7 +866,7 @@ Frontend available at: **http://localhost:5173**
 
 ### Step 4: Login
 - Username: `admin`
-- Password: `admin123`
+- Password: see `ADMIN_PASSWORD` in your `.env`
 
 ### Using Makefile Shortcuts
 ```bash

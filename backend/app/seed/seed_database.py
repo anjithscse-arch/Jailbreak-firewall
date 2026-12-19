@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.database import init_db, SessionLocal
 from app.models.user import User
 from app.models.dataset_record import DatasetRecord
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
+from app.core.startup_checks import validate_admin_password_bytes
 from app.seed.seed_rules import seed_rules
 from app.seed.seed_dataset import save_seed_datasets
 from app.services.model_registry import reconcile_registry
@@ -20,22 +21,49 @@ logger = logging.getLogger(__name__)
 
 
 def seed_admin(db: Session):
-    """Ensure default administrator account exists."""
-    admin = db.query(User).filter(User.username == "admin").first()
-    if not admin:
-        hashed = hash_password("admin123")
-        admin = User(
-            username="admin",
-            password_hash=hashed,
-            role="admin",
-            is_active=True,
-            created_at=datetime.now(timezone.utc),
-        )
-        db.add(admin)
-        db.commit()
-        logger.info("Created default administrator account ('admin' / 'admin123').")
-    else:
+    """Ensure administrator account exists without overwriting existing passwords."""
+    username = settings.ADMIN_USERNAME
+    admin = db.query(User).filter(User.username == username).first()
+    if admin:
         logger.info("Administrator account already present.")
+        return
+
+    if settings.ADMIN_PASSWORD:
+        pw_error = validate_admin_password_bytes(settings.ADMIN_PASSWORD)
+        if pw_error:
+            raise ValueError(pw_error)
+        password = settings.ADMIN_PASSWORD
+    elif not settings.is_production:
+        logger.warning("default dev admin password in use")
+        password = "admin123"
+    else:
+        raise RuntimeError("ADMIN_PASSWORD must be set in production.")
+
+    hashed = hash_password(password)
+    admin = User(
+        username=username,
+        password_hash=hashed,
+        role="admin",
+        is_active=True,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(admin)
+    db.commit()
+    logger.info("Created administrator account ('%s').", username)
+
+
+def check_default_admin_password(db: Session):
+    """Verify the configured admin account is not still using the default dev password."""
+    admin = db.query(User).filter(User.username == settings.ADMIN_USERNAME).first()
+    if not admin:
+        return
+    if verify_password("admin123", admin.password_hash):
+        if settings.is_production:
+            raise RuntimeError("default admin password still in use")
+        logger.warning(
+            "default admin password still in use for account '%s' (development mode)",
+            settings.ADMIN_USERNAME,
+        )
 
 
 def seed_datasets_record(db: Session):
@@ -67,9 +95,10 @@ def seed_model_metadata(db: Session):
     reconcile_registry(db)
 
 
-def seed_all():
+def seed_all(run_init: bool = True):
     """Execute complete end-to-end database initialization."""
-    init_db()
+    if run_init:
+        init_db()
     db: Session = SessionLocal()
     try:
         seed_admin(db)
