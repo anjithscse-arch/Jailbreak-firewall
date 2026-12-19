@@ -22,8 +22,8 @@ from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_sc
 
 from app.config import settings
 from app.models.prompt_record import PromptRecord
-from app.models.model_metadata import ModelMetadata
 from app.services.ml_classifier_service import ml_classifier_service
+from app.services.model_registry import register_model
 
 logger = logging.getLogger(__name__)
 
@@ -151,20 +151,7 @@ class ContinuousLearningService:
         ml_classifier_service.reload()
 
         # 9. Record in DB
-        db_record = ModelMetadata(
-            model_name=meta["model_name"],
-            model_type=meta["model_type"],
-            version=version_tag,
-            accuracy=meta["accuracy"],
-            precision=meta["macro_precision"],
-            recall=meta["macro_recall"],
-            f1_score=meta["macro_f1"],
-            artifact_path="app/ml/artifacts",
-            active=True,
-        )
-        db.add(db_record)
-        db.commit()
-        db.refresh(db_record)
+        register_model(db, meta, artifact_path="app/ml/artifacts", activate=True)
 
         logger.info(f"Continuous learning loop completed. Updated model accuracy: {acc:.4f}, F1: {f1:.4f}")
         return meta

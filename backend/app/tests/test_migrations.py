@@ -50,7 +50,7 @@ def test_upgrade_head_creates_all_tables_and_alembic_version(tmp_path):
     }
     assert expected_app_tables.issubset(tables)
     assert "alembic_version" in tables
-    assert _alembic_revision(db_path) == ["0002_integrity"]
+    assert _alembic_revision(db_path) == ["0003_model_registry"]
 
 
 def test_schema_matches_metadata_no_drift(tmp_path):
@@ -134,6 +134,13 @@ def test_schema_matches_metadata_no_drift(tmp_path):
         assert "ck_detection_rules_severity" in {
             c["name"] for c in insp.get_check_constraints("detection_rules")
         }
+        mm_indexes = insp.get_indexes("model_metadata")
+        assert any(
+            idx["name"] == "uq_model_metadata_single_active"
+            and bool(idx["unique"]) is True
+            and idx["column_names"] == ["active"]
+            for idx in mm_indexes
+        )
     finally:
         eng.dispose()
 
@@ -266,7 +273,7 @@ def test_legacy_db_adoption_adds_columns_stamps_and_preserves_rows(tmp_path):
     finally:
         eng.dispose()
 
-    assert _alembic_revision(db_path) == ["0002_integrity"]
+    assert _alembic_revision(db_path) == ["0003_model_registry"]
 
 
 def test_upgrade_head_twice_is_noop(tmp_path):
@@ -281,7 +288,7 @@ def test_upgrade_head_twice_is_noop(tmp_path):
     finally:
         eng.dispose()
 
-    assert _alembic_revision(db_path) == ["0002_integrity"]
+    assert _alembic_revision(db_path) == ["0003_model_registry"]
 
 
 def test_downgrade_base_then_upgrade_head(tmp_path):
@@ -299,4 +306,4 @@ def test_downgrade_base_then_upgrade_head(tmp_path):
     finally:
         eng.dispose()
 
-    assert _alembic_revision(db_path) == ["0002_integrity"]
+    assert _alembic_revision(db_path) == ["0003_model_registry"]

@@ -1,9 +1,11 @@
 """Model lifecycle and metadata API router."""
 
+import logging
 from typing import List
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models.model_metadata import ModelMetadata
 from app.models.user import User
@@ -11,8 +13,10 @@ from app.dependencies import get_admin_user
 from app.schemas.common import ApiResponse
 from app.schemas.models import ModelMetadataResponse
 from app.services.ml_classifier_service import ml_classifier_service
+from app.services.model_registry import ModelVersionExists, register_model
 from app.ml.train import train_model
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/models", tags=["Model Lifecycle"])
 
 
@@ -39,23 +43,36 @@ async def retrain_active_model(
 ):
     """Trigger training pipeline on latest dataset and update active model weights."""
     metadata = train_model()
-    ml_classifier_service.reload()
 
-    # Record in database
-    record = ModelMetadata(
-        model_name=metadata.get("model_name", "TFIDF-LogReg-Firewall-Classifier"),
-        model_type=metadata.get("model_type", "tfidf-logreg"),
-        version=metadata.get("version", "v1"),
-        accuracy=metadata.get("accuracy"),
-        precision=metadata.get("macro_precision"),
-        recall=metadata.get("macro_recall"),
-        f1_score=metadata.get("macro_f1"),
-        artifact_path="app/ml/artifacts",
-        active=True,
-    )
-    db.add(record)
-    db.commit()
-    db.refresh(record)
+    # Register in database before reloading the serving model.
+    try:
+        register_model(
+            db,
+            metadata,
+            artifact_path=str(settings.ARTIFACTS_DIR),
+            activate=True,
+        )
+    except ModelVersionExists as exc:
+        logger.warning(
+            "Model artifacts on disk were rewritten, but version '%s' already exists in registry: %s",
+            metadata.get("version"),
+            exc,
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=f"Model version '{metadata.get('version')}' already exists in registry (artifacts on disk were rewritten).",
+        ) from exc
+    except Exception as exc:
+        logger.error(
+            "Model artifacts on disk were rewritten, but database registration failed: %s",
+            exc,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=f"Model training completed and artifacts on disk were rewritten, but registry registration failed: {exc}",
+        ) from exc
+
+    ml_classifier_service.reload()
 
     return ApiResponse(
         success=True,

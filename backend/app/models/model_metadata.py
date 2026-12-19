@@ -1,7 +1,7 @@
 """ModelMetadata database model."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Boolean
+from sqlalchemy import Boolean, Column, Float, Index, Integer, String, text
 from app.database import Base
 from app.db_types import UTCDateTime
 
@@ -9,6 +9,15 @@ from app.db_types import UTCDateTime
 class ModelMetadata(Base):
     """Trained classifier artifact registry and performance metrics."""
     __tablename__ = "model_metadata"
+    __table_args__ = (
+        Index(
+            "uq_model_metadata_single_active",
+            "active",
+            unique=True,
+            sqlite_where=text("active = 1"),
+            postgresql_where=text("active = true"),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     model_name = Column(String(128), nullable=False)

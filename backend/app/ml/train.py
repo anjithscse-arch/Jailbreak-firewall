@@ -131,7 +131,7 @@ def train_model() -> Dict[str, Any]:
         ]
 
     # Model metadata
-    version = f"tfidf-logreg-v1.{datetime.now(timezone.utc).strftime('%Y%m%d')}"
+    version = f"tfidf-logreg-v1.{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
     metadata = {
         "model_name": "TFIDF-LogReg-Firewall-Classifier",
         "model_type": "tfidf-logreg",
