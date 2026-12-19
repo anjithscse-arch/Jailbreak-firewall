@@ -1,6 +1,8 @@
 export interface DetectionEvent {
   id: number;
   rule_id?: string;
+  rule_code?: string;
+  model_version?: string;
   detection_layer: string;
   category: string;
   severity: string;

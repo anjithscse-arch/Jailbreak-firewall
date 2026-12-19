@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from typing import Generator
 from urllib.parse import urlencode
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
@@ -62,6 +62,13 @@ engine = create_engine(
     echo=settings.DEBUG and RESOLVED_DATABASE_URL.startswith("sqlite") and False,
     pool_pre_ping=True
 )
+
+if RESOLVED_DATABASE_URL.startswith("sqlite"):
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -124,11 +131,38 @@ def build_alembic_config():
     return cfg
 
 
+def _run_sqlite_safe_alembic(target_engine, fn, *args):
+    """Run an Alembic command with SQLite foreign_keys disabled outside the transaction, then verify FKs."""
+    cfg = build_alembic_config()
+    is_sqlite = target_engine.dialect.name == "sqlite"
+    with target_engine.connect() as conn:
+        if is_sqlite:
+            # SQLite ignores PRAGMA foreign_keys inside an active transaction.
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.commit()
+        try:
+            cfg.attributes["connection"] = conn
+            fn(cfg, *args)
+            if conn.in_transaction():
+                conn.commit()
+        finally:
+            if is_sqlite:
+                if conn.in_transaction():
+                    conn.rollback()
+                conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+                conn.commit()
+
+        if is_sqlite:
+            fk_issues = conn.execute(text("PRAGMA foreign_key_check")).fetchall()
+            if fk_issues:
+                raise RuntimeError(f"SQLite foreign_key_check failed after migration: {fk_issues}")
+
+
 def init_db(target_engine=engine):
     """Initialize or upgrade the database schema using Alembic migrations.
 
     Legacy pre-Alembic databases (app tables present, no alembic_version table) are
-    upgraded via the legacy ALTER helpers and stamped at 0001_baseline.
+    upgraded via the legacy ALTER helpers and stamped at 0001_baseline, then upgraded to head.
     """
     from alembic import command
 
@@ -144,19 +178,15 @@ def init_db(target_engine=engine):
         inspector = inspect(target_engine)
         existing_tables = set(inspector.get_table_names())
         app_tables = set(Base.metadata.tables.keys())
-        cfg = build_alembic_config()
 
         if (existing_tables & app_tables) and "alembic_version" not in existing_tables:
             ensure_schema_migrations(target_engine)
             ensure_session_columns(target_engine)
-            with target_engine.begin() as conn:
-                cfg.attributes["connection"] = conn
-                command.stamp(cfg, "0001_baseline")
+            _run_sqlite_safe_alembic(target_engine, command.stamp, "0001_baseline")
             logger.info("Adopted legacy database: ensured legacy columns and stamped 0001_baseline.")
+            _run_sqlite_safe_alembic(target_engine, command.upgrade, "head")
         else:
-            with target_engine.begin() as conn:
-                cfg.attributes["connection"] = conn
-                command.upgrade(cfg, "head")
+            _run_sqlite_safe_alembic(target_engine, command.upgrade, "head")
             logger.info("Database schema initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize database schema: {e}")

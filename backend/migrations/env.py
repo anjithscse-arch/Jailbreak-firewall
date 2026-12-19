@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, pool, text
 from sqlalchemy.engine import make_url
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -52,18 +52,45 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _run_on_connection(connection, manage_fk_pragma: bool) -> None:
+    is_sqlite = connection.dialect.name == "sqlite"
+    if is_sqlite and manage_fk_pragma:
+        # SQLite ignores PRAGMA foreign_keys inside an active transaction.
+        if connection.in_transaction():
+            connection.commit()
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
+
+    try:
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+            render_as_batch=is_sqlite,
+        )
+        with context.begin_transaction():
+            context.run_migrations()
+        if manage_fk_pragma and connection.in_transaction():
+            connection.commit()
+    finally:
+        if is_sqlite and manage_fk_pragma:
+            if connection.in_transaction():
+                connection.rollback()
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+            connection.commit()
+
+    if is_sqlite and manage_fk_pragma:
+        fk_issues = connection.execute(text("PRAGMA foreign_key_check")).fetchall()
+        if fk_issues:
+            raise RuntimeError(f"SQLite foreign_key_check failed after migration: {fk_issues}")
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode using a supplied connection or RESOLVED_DATABASE_URL."""
     supplied_connection = config.attributes.get("connection")
     if supplied_connection is not None:
-        context.configure(
-            connection=supplied_connection,
-            target_metadata=target_metadata,
-            compare_type=True,
-            render_as_batch=(supplied_connection.dialect.name == "sqlite"),
-        )
-        with context.begin_transaction():
-            context.run_migrations()
+        # Caller (_run_sqlite_safe_alembic) already manages PRAGMA foreign_keys and foreign_key_check.
+        _run_on_connection(supplied_connection, manage_fk_pragma=False)
         return
 
     url = _get_url()
@@ -77,14 +104,7 @@ def run_migrations_online() -> None:
 
     try:
         with connectable.connect() as connection:
-            context.configure(
-                connection=connection,
-                target_metadata=target_metadata,
-                compare_type=True,
-                render_as_batch=(connection.dialect.name == "sqlite"),
-            )
-            with context.begin_transaction():
-                context.run_migrations()
+            _run_on_connection(connection, manage_fk_pragma=True)
     finally:
         connectable.dispose()
 

@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy import create_engine, inspect, text
 
 import app.models  # noqa: F401
-from app.database import Base, build_alembic_config, init_db
+from app.database import Base, _run_sqlite_safe_alembic, build_alembic_config, init_db
 
 
 def _make_sqlite_engine(db_path: Path):
@@ -19,10 +19,7 @@ def _make_sqlite_engine(db_path: Path):
 
 
 def _run_cmd(engine, fn, *args):
-    cfg = build_alembic_config()
-    with engine.begin() as conn:
-        cfg.attributes["connection"] = conn
-        fn(cfg, *args)
+    _run_sqlite_safe_alembic(engine, fn, *args)
 
 
 def _alembic_revision(db_path: Path):
@@ -53,7 +50,7 @@ def test_upgrade_head_creates_all_tables_and_alembic_version(tmp_path):
     }
     assert expected_app_tables.issubset(tables)
     assert "alembic_version" in tables
-    assert _alembic_revision(db_path) == ["0001_baseline"]
+    assert _alembic_revision(db_path) == ["0002_integrity"]
 
 
 def test_schema_matches_metadata_no_drift(tmp_path):
@@ -88,6 +85,55 @@ def test_schema_matches_metadata_no_drift(tmp_path):
                 for idx in table.indexes
             }
             assert db_indexes == meta_indexes, f"Index mismatch in {table_name}"
+
+            db_fks = {
+                (
+                    fk.get("name"),
+                    tuple(fk["constrained_columns"]),
+                    fk["referred_table"],
+                    tuple(fk["referred_columns"]),
+                    (fk.get("options") or {}).get("ondelete"),
+                )
+                for fk in insp.get_foreign_keys(table_name)
+            }
+            meta_fks = {
+                (
+                    fk.name,
+                    tuple(el.parent.name for el in fk.elements),
+                    fk.elements[0].column.table.name,
+                    tuple(el.column.name for el in fk.elements),
+                    fk.ondelete,
+                )
+                for fk in table.foreign_key_constraints
+            }
+            assert db_fks == meta_fks, f"FK mismatch in {table_name}: {db_fks} vs {meta_fks}"
+
+            db_checks = {c["name"] for c in insp.get_check_constraints(table_name)}
+            meta_checks = {
+                c.name
+                for c in table.constraints
+                if isinstance(c, sa.CheckConstraint)
+            }
+            assert db_checks == meta_checks, f"CHECK constraint mismatch in {table_name}: {db_checks} vs {meta_checks}"
+
+        # Explicit assertions for Module 2 FK and CHECK names.
+        ev_fks = insp.get_foreign_keys("detection_events")
+        assert any(
+            fk.get("name") == "fk_detection_events_request_id"
+            and fk["referred_table"] == "prompt_records"
+            and (fk.get("options") or {}).get("ondelete") == "CASCADE"
+            for fk in ev_fks
+        )
+        assert {"ck_prompt_records_decision", "ck_prompt_records_detected_by"} <= {
+            c["name"] for c in insp.get_check_constraints("prompt_records")
+        }
+        assert "ck_detection_events_layer" in {
+            c["name"] for c in insp.get_check_constraints("detection_events")
+        }
+        assert "ck_users_role" in {c["name"] for c in insp.get_check_constraints("users")}
+        assert "ck_detection_rules_severity" in {
+            c["name"] for c in insp.get_check_constraints("detection_rules")
+        }
     finally:
         eng.dispose()
 
@@ -100,16 +146,17 @@ def test_legacy_db_adoption_adds_columns_stamps_and_preserves_rows(tmp_path):
             """
             CREATE TABLE users (
                 id INTEGER NOT NULL PRIMARY KEY,
-                username VARCHAR(64) NOT NULL UNIQUE,
+                username VARCHAR(64) NOT NULL,
                 password_hash VARCHAR(255) NOT NULL,
                 role VARCHAR(32) NOT NULL,
                 is_active BOOLEAN NOT NULL,
                 created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL
             );
+            CREATE UNIQUE INDEX ix_users_username ON users (username);
             CREATE TABLE detection_rules (
                 id INTEGER NOT NULL PRIMARY KEY,
-                rule_code VARCHAR(64) NOT NULL UNIQUE,
+                rule_code VARCHAR(64) NOT NULL,
                 name VARCHAR(128) NOT NULL,
                 description TEXT NOT NULL,
                 category VARCHAR(64) NOT NULL,
@@ -123,9 +170,10 @@ def test_legacy_db_adoption_adds_columns_stamps_and_preserves_rows(tmp_path):
                 created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL
             );
+            CREATE UNIQUE INDEX ix_detection_rules_rule_code ON detection_rules (rule_code);
             CREATE TABLE prompt_records (
                 id INTEGER NOT NULL PRIMARY KEY,
-                request_id VARCHAR(64) NOT NULL UNIQUE,
+                request_id VARCHAR(64) NOT NULL,
                 conversation_id VARCHAR(64),
                 user_id VARCHAR(64),
                 original_prompt_hash VARCHAR(64) NOT NULL,
@@ -142,6 +190,42 @@ def test_legacy_db_adoption_adds_columns_stamps_and_preserves_rows(tmp_path):
                 llm_called BOOLEAN NOT NULL,
                 llm_response TEXT,
                 created_at DATETIME NOT NULL
+            );
+            CREATE UNIQUE INDEX ix_prompt_records_request_id ON prompt_records (request_id);
+            CREATE TABLE detection_events (
+                id INTEGER NOT NULL PRIMARY KEY,
+                request_id VARCHAR(64) NOT NULL,
+                rule_id VARCHAR(64),
+                detection_layer VARCHAR(32) NOT NULL,
+                category VARCHAR(64) NOT NULL,
+                severity VARCHAR(32) NOT NULL,
+                confidence FLOAT NOT NULL,
+                reason TEXT NOT NULL,
+                matched_text_hash VARCHAR(64),
+                matched_text_redacted VARCHAR(255),
+                created_at DATETIME NOT NULL
+            );
+            CREATE TABLE dataset_records (
+                id INTEGER NOT NULL PRIMARY KEY,
+                name VARCHAR(128) NOT NULL UNIQUE,
+                filename VARCHAR(255) NOT NULL,
+                row_count INTEGER NOT NULL,
+                class_distribution TEXT NOT NULL,
+                validation_status VARCHAR(32) NOT NULL,
+                created_at DATETIME NOT NULL
+            );
+            CREATE TABLE model_metadata (
+                id INTEGER NOT NULL PRIMARY KEY,
+                model_name VARCHAR(128) NOT NULL,
+                model_type VARCHAR(64) NOT NULL,
+                version VARCHAR(64) NOT NULL UNIQUE,
+                accuracy FLOAT,
+                precision FLOAT,
+                recall FLOAT,
+                f1_score FLOAT,
+                trained_at DATETIME NOT NULL,
+                artifact_path VARCHAR(255) NOT NULL,
+                active BOOLEAN NOT NULL
             );
             INSERT INTO detection_rules VALUES (
                 1, 'RULE-OLD-1', 'Old Rule', 'Legacy row', 'JAILBREAK', 'keyword',
@@ -182,7 +266,7 @@ def test_legacy_db_adoption_adds_columns_stamps_and_preserves_rows(tmp_path):
     finally:
         eng.dispose()
 
-    assert _alembic_revision(db_path) == ["0001_baseline"]
+    assert _alembic_revision(db_path) == ["0002_integrity"]
 
 
 def test_upgrade_head_twice_is_noop(tmp_path):
@@ -197,7 +281,7 @@ def test_upgrade_head_twice_is_noop(tmp_path):
     finally:
         eng.dispose()
 
-    assert _alembic_revision(db_path) == ["0001_baseline"]
+    assert _alembic_revision(db_path) == ["0002_integrity"]
 
 
 def test_downgrade_base_then_upgrade_head(tmp_path):
@@ -215,4 +299,4 @@ def test_downgrade_base_then_upgrade_head(tmp_path):
     finally:
         eng.dispose()
 
-    assert _alembic_revision(db_path) == ["0001_baseline"]
+    assert _alembic_revision(db_path) == ["0002_integrity"]

@@ -69,9 +69,12 @@ class LoggingService:
 
         # Record rule match events
         for r in rule_result.get("matches", []):
+            rule_code = r.get("rule_id")
             event = DetectionEvent(
                 request_id=request_id,
-                rule_id=r.get("rule_id"),
+                rule_id=rule_code,  # DEPRECATED compat
+                rule_code=rule_code,
+                model_version=None,
                 detection_layer="RULE_ENGINE",
                 category=r.get("category", attack_category),
                 severity=r.get("severity", "MEDIUM"),
@@ -85,9 +88,12 @@ class LoggingService:
 
         # Record ML detection event if flagged
         if ml_result and ml_result.get("label") != "BENIGN":
+            model_version = ml_result.get("model_version")
             event = DetectionEvent(
                 request_id=request_id,
-                rule_id=ml_result.get("model_version"),
+                rule_id=model_version,  # DEPRECATED compat
+                rule_code=None,
+                model_version=model_version,
                 detection_layer="ML_CLASSIFIER",
                 category=ml_result.get("label", attack_category),
                 severity="HIGH" if ml_result.get("confidence", 0) >= 0.80 else "MEDIUM",
@@ -103,6 +109,8 @@ class LoggingService:
             db.add(DetectionEvent(
                 request_id=request_id,
                 rule_id=None,
+                rule_code=None,
+                model_version=None,
                 detection_layer="SESSION",
                 category="MULTI_TURN_MANIPULATION",
                 severity="HIGH" if decision == "BLOCK" else "MEDIUM",

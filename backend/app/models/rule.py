@@ -1,13 +1,19 @@
 """Detection rule database model."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Text, Float, Boolean, DateTime
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Float, Integer, String, Text, text
 from app.database import Base
 
 
 class DetectionRule(Base):
     """Dynamic rule for Layer 1 deterministic firewall analysis."""
     __tablename__ = "detection_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')",
+            name="ck_detection_rules_severity",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     rule_code = Column(String(64), unique=True, index=True, nullable=False)
@@ -19,8 +25,8 @@ class DetectionRule(Base):
     severity = Column(String(32), nullable=False)  # LOW, MEDIUM, HIGH, CRITICAL
     weight = Column(Float, default=1.0, nullable=False)
     calibrated_precision = Column(Float, nullable=True)
-    train_attack_hits = Column(Integer, default=0, nullable=False)
-    train_benign_hits = Column(Integer, default=0, nullable=False)
+    train_attack_hits = Column(Integer, default=0, server_default=text("0"), nullable=False)
+    train_benign_hits = Column(Integer, default=0, server_default=text("0"), nullable=False)
     enabled = Column(Boolean, default=True, index=True, nullable=False)
     case_sensitive = Column(Boolean, default=False, nullable=False)
     created_by = Column(String(64), default="system", nullable=False)

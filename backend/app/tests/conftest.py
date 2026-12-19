@@ -1,7 +1,15 @@
 """Test configuration and fixtures for pytest."""
 
+import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
+
+# Ensure the global app engine never touches live backend/firewall.db during tests.
+_TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="pi_firewall_pytest_"))
+_TEST_DB_FILE = _TEST_DB_DIR / "test_app.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_FILE.resolve().as_posix()}"
 
 # Ensure backend root is on sys.path
 backend_dir = Path(__file__).resolve().parent.parent.parent
@@ -10,12 +18,12 @@ if str(backend_dir) not in sys.path:
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # Ensure all model classes are registered with Base.metadata
-from app.database import Base, get_db
+from app.database import Base, engine as app_engine, get_db
 from app.main import app
 from app.core.security import hash_password, create_access_token
 from app.models.user import User
@@ -27,6 +35,15 @@ test_engine = create_engine(
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
+
+
+@event.listens_for(test_engine, "connect")
+def _set_test_sqlite_pragma(dbapi_connection, connection_record):
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
 
@@ -47,6 +64,9 @@ def setup_test_db():
     db.close()
     yield
     Base.metadata.drop_all(bind=test_engine)
+    test_engine.dispose()
+    app_engine.dispose()
+    shutil.rmtree(_TEST_DB_DIR, ignore_errors=True)
 
 
 @pytest.fixture

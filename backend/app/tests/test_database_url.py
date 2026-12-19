@@ -60,3 +60,14 @@ def test_format_database_target_hides_credentials(tmp_path):
     sqlite_file = (tmp_path / "firewall.db").resolve()
     sqlite_msg = format_database_target(f"sqlite:///{sqlite_file.as_posix()}")
     assert sqlite_msg == f"Database target: dialect=sqlite path={sqlite_file}"
+
+
+def test_app_engine_url_does_not_point_to_live_db():
+    from sqlalchemy.engine import make_url
+    from app.config import settings
+    from app.database import RESOLVED_DATABASE_URL
+
+    parsed = make_url(RESOLVED_DATABASE_URL)
+    live_db = (settings.BASE_DIR / "firewall.db").resolve()
+    assert parsed.database is not None
+    assert Path(parsed.database).resolve() != live_db

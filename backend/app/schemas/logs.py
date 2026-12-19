@@ -7,7 +7,9 @@ from datetime import datetime
 
 class DetectionEventSchema(BaseModel):
     id: int
-    rule_id: Optional[str]
+    rule_id: Optional[str] = None
+    rule_code: Optional[str] = None
+    model_version: Optional[str] = None
     detection_layer: str
     category: str
     severity: str

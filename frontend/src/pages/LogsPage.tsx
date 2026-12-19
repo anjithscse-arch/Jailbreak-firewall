@@ -418,7 +418,12 @@ export const LogsPage: React.FC = () => {
                         <div>
                           <span className="font-semibold text-slate-200 block">{ev.reason}</span>
                           <span className="text-slate-500 text-[10px]">
-                            Layer: {ev.detection_layer} | Rule: {ev.rule_id || 'N/A'}
+                            Layer: {ev.detection_layer} |{' '}
+                            {ev.detection_layer === 'RULE_ENGINE'
+                              ? `Rule: ${ev.rule_code || 'N/A'}`
+                              : ev.detection_layer === 'ML_CLASSIFIER'
+                              ? `Model: ${ev.model_version || 'N/A'}`
+                              : 'N/A'}
                           </span>
                         </div>
                         <span className="px-2 py-0.5 rounded text-[10px] uppercase font-semibold bg-rose-500/10 border border-rose-500/20 text-rose-300">

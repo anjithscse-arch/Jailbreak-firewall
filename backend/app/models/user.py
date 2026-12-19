@@ -1,13 +1,19 @@
 """User database model for administrator authentication."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, DateTime
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Integer, String
 from app.database import Base
 
 
 class User(Base):
     """Administrator / Analyst user account."""
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('admin', 'analyst', 'viewer')",
+            name="ck_users_role",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     username = Column(String(64), unique=True, index=True, nullable=False)
