@@ -1,4 +1,4 @@
-.PHONY: help install seed train test run-backend run-frontend docker-up docker-down
+.PHONY: help install seed train test run-backend run-frontend docker-up docker-down migrate db-revision db-current
 
 help:
 	@echo "AI Prompt Injection and Jailbreak Detection Firewall"
@@ -35,3 +35,12 @@ docker-up:
 
 docker-down:
 	docker compose down
+
+migrate:
+	cd backend && alembic upgrade head
+
+db-revision:
+	cd backend && alembic revision --autogenerate -m "$(m)"
+
+db-current:
+	cd backend && alembic current

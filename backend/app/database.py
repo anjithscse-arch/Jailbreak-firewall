@@ -79,6 +79,7 @@ def get_db() -> Generator[Session, None, None]:
 
 def ensure_schema_migrations(target_engine=engine):
     """Idempotently add new rule metadata columns to pre-existing SQLite/SQL databases."""
+    # legacy: remove after all deployments are stamped
     inspector = inspect(target_engine)
     if "detection_rules" in inspector.get_table_names():
         existing_cols = {col["name"] for col in inspector.get_columns("detection_rules")}
@@ -97,6 +98,7 @@ def ensure_schema_migrations(target_engine=engine):
 
 def ensure_session_columns(target_engine=engine):
     """Idempotently add the multi-turn risk columns to a pre-existing prompt_records table."""
+    # legacy: remove after all deployments are stamped
     inspector = inspect(target_engine)
     if "prompt_records" not in inspector.get_table_names():
         return
@@ -112,19 +114,50 @@ def ensure_session_columns(target_engine=engine):
                 conn.execute(text(stmt))
 
 
-def init_db():
-    """Create tables if they do not already exist."""
+def build_alembic_config():
+    """Build a cwd-independent Alembic Config pointing at backend/migrations."""
+    from alembic.config import Config
+
+    cfg = Config(str(settings.BASE_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(settings.BASE_DIR / "migrations"))
+    cfg.attributes["skip_logging_config"] = True
+    return cfg
+
+
+def init_db(target_engine=engine):
+    """Initialize or upgrade the database schema using Alembic migrations.
+
+    Legacy pre-Alembic databases (app tables present, no alembic_version table) are
+    upgraded via the legacy ALTER helpers and stamped at 0001_baseline.
+    """
+    from alembic import command
+
     global _target_logged
-    if not _target_logged:
+    if target_engine is engine and not _target_logged:
         logger.info(format_database_target(RESOLVED_DATABASE_URL))
         _target_logged = True
+
     try:
-        # Import models so Base has metadata registered
+        # Import models so Base.metadata has all app tables registered.
         import app.models  # noqa: F401
-        Base.metadata.create_all(bind=engine)
-        ensure_schema_migrations(engine)
-        ensure_session_columns(engine)
-        logger.info("Database schema initialized successfully.")
+
+        inspector = inspect(target_engine)
+        existing_tables = set(inspector.get_table_names())
+        app_tables = set(Base.metadata.tables.keys())
+        cfg = build_alembic_config()
+
+        if (existing_tables & app_tables) and "alembic_version" not in existing_tables:
+            ensure_schema_migrations(target_engine)
+            ensure_session_columns(target_engine)
+            with target_engine.begin() as conn:
+                cfg.attributes["connection"] = conn
+                command.stamp(cfg, "0001_baseline")
+            logger.info("Adopted legacy database: ensured legacy columns and stamped 0001_baseline.")
+        else:
+            with target_engine.begin() as conn:
+                cfg.attributes["connection"] = conn
+                command.upgrade(cfg, "head")
+            logger.info("Database schema initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize database schema: {e}")
         raise
