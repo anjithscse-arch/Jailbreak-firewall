@@ -64,3 +64,6 @@ archive/
 # Raw external datasets
 DATABASE/Necent based DB/
 *.parquet
+
+# Generated splits_v3 CSVs (>5 MB; manifest.json stays tracked)
+backend/data/splits_v3/*.csv

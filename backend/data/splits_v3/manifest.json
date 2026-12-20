@@ -1,0 +1,162 @@
+{
+  "seed": 42,
+  "synth_ratio": 1.0,
+  "thresholds": {
+    "near_dup_char5_cosine": 0.9,
+    "near_dup_word_jaccard": 0.9,
+    "short_len_chars": 10
+  },
+  "git_commit": "41a8312277e0853316e3f160d7d2b47c91076252",
+  "elapsed_sec": 119.46,
+  "input_file_hashes": {
+    "splits_v2/train.csv": "72F12389851E26DB43C881147F791DC3BC3C7972D12C5262A57719F292836568",
+    "splits_v2/val.csv": "4AA5C25427C46744CCAF6004990F92696B9FC42ED3EDB2C4F673DD93451BB637",
+    "splits_v2/test_v2.csv": "77E06E67F384C3A6B1768B56C1E02694EA0E6DBD5681E64C7EA493DD64E57B4E",
+    "splits_v2/legacy_test.csv": "AB0312D6B62F8C92BF5E001CC210209B3E3F7B59DA06E5C74BB9BAD39B6EC210",
+    "splits/real_train.csv": "9581FC832BE39C8084BAF45E2B595D2761FE2F63C6E9CA00FB5ADB23F00E3E54",
+    "splits/real_val.csv": "11CED2B54A2E48AEA47052BB61C2BC1B7DE39E9216D0C1C5977E63B553B6B86D",
+    "splits/real_test.csv": "FEF8079907E726DC9BC94C74CF4F6041DABAAE5DC3455A3F621022817235F813"
+  },
+  "pooling_stats": {
+    "real_loaded": 18097,
+    "real_dedupe": {
+      "empty_dropped": 0,
+      "deduped_extra_rows": 3219,
+      "conflict_norm_groups": 1,
+      "conflict_rows_dropped": 3
+    },
+    "real_short_dropped_by_group": {},
+    "real_short_kept_by_group": {
+      "label=0|is_synthetic=False|source=merged_in": 29,
+      "label=0|is_synthetic=False|source=v1:real_test.csv:real": 1,
+      "label=0|is_synthetic=False|source=v1:real_train.csv:real": 3,
+      "label=0|is_synthetic=False|source=v1:real_val.csv:real": 1
+    },
+    "real_after_filters": 14875,
+    "synth_loaded": 12032,
+    "synth_dedupe": {
+      "empty_dropped": 0,
+      "deduped_extra_rows": 0,
+      "conflict_norm_groups": 0,
+      "conflict_rows_dropped": 0
+    },
+    "synth_removed_colliding_real": 0,
+    "synth_short_dropped_by_group": {
+      "label=1|is_synthetic=True|source=bws:synthetic": 556
+    },
+    "synth_after_filters": 11476,
+    "synth_dropped_cluster_or_exact_vs_non_train": 0,
+    "synth_dropped_jaccard_vs_non_train": 0,
+    "synth_attacks_available": 11468,
+    "synth_attack_cap": 733,
+    "synth_attacks_kept": 733,
+    "synth_benign_kept": 8,
+    "empty_5gram_rows": 17,
+    "jaccard_merged_cluster_edges": 143
+  },
+  "reserved_multiclass": {
+    "requested": 250,
+    "reserved_rows": 250,
+    "cluster_mates_dropped": 185,
+    "length_buckets": {
+      "1000_2499": 88,
+      "250_999": 60,
+      "ge_2500": 88,
+      "lt_250": 14
+    }
+  },
+  "files": {
+    "train_real": {
+      "rows": 10108,
+      "benign": 9375,
+      "attack": 733,
+      "pct_attack": 7.25,
+      "real": 10108,
+      "synthetic": 0,
+      "clusters": 9255
+    },
+    "train_real_plus_synth": {
+      "rows": 10849,
+      "benign": 9383,
+      "attack": 1466,
+      "pct_attack": 13.51,
+      "real": 10108,
+      "synthetic": 741,
+      "clusters": 9991
+    },
+    "val": {
+      "rows": 1444,
+      "benign": 1339,
+      "attack": 105,
+      "pct_attack": 7.27,
+      "real": 1444,
+      "synthetic": 0,
+      "clusters": 1321
+    },
+    "test": {
+      "rows": 2888,
+      "benign": 2678,
+      "attack": 210,
+      "pct_attack": 7.27,
+      "real": 2888,
+      "synthetic": 0,
+      "clusters": 2651
+    }
+  },
+  "overlap_report": [
+    {
+      "left": "train_real_plus_synth",
+      "right": "val",
+      "raw_exact": 0,
+      "norm_exact": 0,
+      "cluster_overlap": 0,
+      "word_jaccard_0_90": 0,
+      "char5_cosine_0_90": 0
+    },
+    {
+      "left": "train_real_plus_synth",
+      "right": "test",
+      "raw_exact": 0,
+      "norm_exact": 0,
+      "cluster_overlap": 0,
+      "word_jaccard_0_90": 0,
+      "char5_cosine_0_90": 0
+    },
+    {
+      "left": "val",
+      "right": "test",
+      "raw_exact": 0,
+      "norm_exact": 0,
+      "cluster_overlap": 0,
+      "word_jaccard_0_90": 0,
+      "char5_cosine_0_90": 0
+    },
+    {
+      "left": "reserved",
+      "right": "train_real_plus_synth",
+      "raw_exact": 0,
+      "norm_exact": 0,
+      "cluster_overlap": 0,
+      "word_jaccard_0_90": 0,
+      "char5_cosine_0_90": 0
+    },
+    {
+      "left": "reserved",
+      "right": "val",
+      "raw_exact": 0,
+      "norm_exact": 0,
+      "cluster_overlap": 0,
+      "word_jaccard_0_90": 0,
+      "char5_cosine_0_90": 0
+    },
+    {
+      "left": "reserved",
+      "right": "test",
+      "raw_exact": 0,
+      "norm_exact": 0,
+      "cluster_overlap": 0,
+      "word_jaccard_0_90": 0,
+      "char5_cosine_0_90": 0
+    }
+  ]
+}

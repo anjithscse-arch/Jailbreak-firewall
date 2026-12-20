@@ -222,8 +222,16 @@ class ContinuousLearningService:
         if not base_raw:
             raise ValueError("Base training dataset is empty; cannot run continuous learning.")
 
-        holdout_texts = batch_preprocess_for_ml([t for t, _ in holdout_raw])
-        holdout_labels = [lbl for _, lbl in holdout_raw]
+        holdout_norm_all = batch_preprocess_for_ml([t for t, _ in holdout_raw])
+        seen_holdout: Set[str] = set()
+        holdout_texts: List[str] = []
+        holdout_labels: List[str] = []
+        for norm_t, (_, lbl) in zip(holdout_norm_all, holdout_raw):
+            if not norm_t or norm_t in seen_holdout:
+                continue
+            seen_holdout.add(norm_t)
+            holdout_texts.append(norm_t)
+            holdout_labels.append(lbl)
         holdout_exact = set(holdout_texts)
         holdout_word_sets = [frozenset(t.split()) for t in holdout_texts if t.strip()]
 

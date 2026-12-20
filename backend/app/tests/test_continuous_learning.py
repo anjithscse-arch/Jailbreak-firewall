@@ -538,3 +538,23 @@ def test_frozen_baseline_floor_created_once_enforced_and_skipped_on_dry_run(tmp_
     finally:
         eng.dispose()
 
+
+def test_holdout_dedupes_prompts_test_and_evaluation_prompts(tmp_path):
+    data_dir, art_dir, ver_dir, eng, LocalSession = _make_env(tmp_path)
+    try:
+        # Replace evaluation_prompts.csv with exact duplicates of prompts.csv[split == 'test'].
+        p_df = pd.read_csv(data_dir / "prompts.csv")
+        test_df = p_df[p_df["split"] == "test"][["text", "label"]].copy()
+        test_df.to_csv(data_dir / "evaluation_prompts.csv", index=False)
+
+        with LocalSession() as db:
+            svc = ContinuousLearningService(data_dir=data_dir, artifacts_dir=art_dir, versions_dir=ver_dir)
+            ds = svc.build_datasets(db)
+            assert ds["counts"]["prompts_test"] == len(test_df)
+            assert ds["counts"]["evaluation_prompts"] == len(test_df)
+            assert len(ds["holdout_texts"]) == len(test_df)
+            assert ds["counts"]["holdout_size"] == len(test_df)
+            assert len(ds["holdout_labels"]) == len(test_df)
+    finally:
+        eng.dispose()
+
