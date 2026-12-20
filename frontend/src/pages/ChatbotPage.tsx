@@ -161,7 +161,14 @@ export const ChatbotPage: React.FC = () => {
       }
       setTimeout(() => setRetrainMsg(null), 8000);
     } catch (err: any) {
-      setRetrainMsg('Retraining triggered: Model synchronized with latest database records.');
+      const status = err.response?.status;
+      if (status === 409) {
+        setRetrainMsg('A learning run is already in progress. Try again shortly.');
+      } else if (status === 401 || status === 403) {
+        setRetrainMsg('Admin login required.');
+      } else {
+        setRetrainMsg('Retraining failed: ' + (err.response?.data?.detail || err.message));
+      }
       setTimeout(() => setRetrainMsg(null), 5000);
     } finally {
       setRetraining(false);

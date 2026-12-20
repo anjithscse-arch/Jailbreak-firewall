@@ -134,12 +134,14 @@ class ContinuousLearningService:
         artifacts_dir: Optional[Path] = None,
         versions_dir: Optional[Path] = None,
         tolerance: float = 0.01,
+        baseline_tolerance: float = 0.03,
         log_cap_fraction: float = 0.25,
     ):
         self._data_dir = Path(data_dir) if data_dir is not None else None
         self._artifacts_dir = Path(artifacts_dir) if artifacts_dir is not None else None
         self._versions_dir = Path(versions_dir) if versions_dir is not None else None
         self.tolerance = float(tolerance)
+        self.baseline_tolerance = float(baseline_tolerance)
         self.log_cap_fraction = float(log_cap_fraction)
 
     @property
@@ -369,6 +371,28 @@ class ContinuousLearningService:
         meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
         return vec, clf, le, meta
 
+    def _load_or_create_baseline(
+        self,
+        active_metrics: Dict[str, float],
+        previous_version: str,
+    ) -> Dict[str, Any]:
+        """Read frozen versions_dir/BASELINE.json, creating it once from the serving model."""
+        baseline_path = self.versions_dir / "BASELINE.json"
+        if baseline_path.exists():
+            return json.loads(baseline_path.read_text(encoding="utf-8"))
+
+        self.versions_dir.mkdir(parents=True, exist_ok=True)
+        baseline = {
+            "version": previous_version,
+            "macro_f1": active_metrics["macro_f1"],
+            "benign_recall": active_metrics["benign_recall"],
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        tmp_path = self.versions_dir / ".BASELINE.json.tmp"
+        tmp_path.write_text(json.dumps(baseline, indent=2), encoding="utf-8")
+        os.replace(tmp_path, baseline_path)
+        return baseline
+
     def _next_candidate_version(self) -> str:
         base = f"adaptive-v{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
         candidate = base
@@ -443,10 +467,16 @@ class ContinuousLearningService:
             previous_version = str(serving_meta.get("version") or "unknown")
             active_metrics = _score_model(act_vec, act_clf, act_le, holdout_texts, holdout_labels)
             candidate_metrics = _score_model(vectorizer, classifier, label_encoder, holdout_texts, holdout_labels)
+            baseline = self._load_or_create_baseline(active_metrics, previous_version)
 
             f1_ok = candidate_metrics["macro_f1"] >= active_metrics["macro_f1"] - self.tolerance
             benign_ok = candidate_metrics["benign_recall"] >= active_metrics["benign_recall"] - self.tolerance
-            gate_passed = f1_ok and benign_ok
+            baseline_f1_ok = candidate_metrics["macro_f1"] >= float(baseline["macro_f1"]) - self.baseline_tolerance
+            baseline_benign_ok = (
+                candidate_metrics["benign_recall"]
+                >= float(baseline["benign_recall"]) - self.baseline_tolerance
+            )
+            gate_passed = f1_ok and benign_ok and baseline_f1_ok and baseline_benign_ok
 
             candidate_version = self._next_candidate_version()
             candidate_dir = self.versions_dir / candidate_version
@@ -455,10 +485,14 @@ class ContinuousLearningService:
             gate_details = {
                 "passed": gate_passed,
                 "tolerance": self.tolerance,
+                "baseline_tolerance": self.baseline_tolerance,
                 "active": active_metrics,
                 "candidate": candidate_metrics,
+                "baseline": baseline,
                 "macro_f1_ok": f1_ok,
                 "benign_recall_ok": benign_ok,
+                "baseline_macro_f1_ok": baseline_f1_ok,
+                "baseline_benign_recall_ok": baseline_benign_ok,
             }
 
             now_iso = datetime.now(timezone.utc).isoformat()
@@ -492,11 +526,20 @@ class ContinuousLearningService:
             (candidate_dir / "model_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
             if not gate_passed:
-                reason = (
-                    f"quality gate failed (macro_f1={candidate_metrics['macro_f1']} vs "
-                    f"{active_metrics['macro_f1']}, benign_recall={candidate_metrics['benign_recall']} vs "
-                    f"{active_metrics['benign_recall']}, tolerance={self.tolerance})"
-                )
+                failures = []
+                if not (f1_ok and benign_ok):
+                    failures.append(
+                        f"regressed vs active (macro_f1={candidate_metrics['macro_f1']} vs "
+                        f"{active_metrics['macro_f1']}, benign_recall={candidate_metrics['benign_recall']} vs "
+                        f"{active_metrics['benign_recall']}, tolerance={self.tolerance})"
+                    )
+                if not (baseline_f1_ok and baseline_benign_ok):
+                    failures.append(
+                        f"below frozen baseline floor (macro_f1={candidate_metrics['macro_f1']} vs "
+                        f"{baseline['macro_f1']}, benign_recall={candidate_metrics['benign_recall']} vs "
+                        f"{baseline['benign_recall']}, baseline_tolerance={self.baseline_tolerance})"
+                    )
+                reason = "quality gate failed: " + "; ".join(failures)
                 return {
                     **meta,
                     "version": previous_version,

@@ -467,3 +467,74 @@ def test_api_learn_and_rollback_endpoints_auth_and_busy(client, auth_headers, mo
     monkeypatch.setattr(models_api.continuous_learning_service, "rollback_to", _missing)
     r_rb = client.post("/api/models/rollback/nope-v0", headers=auth_headers)
     assert r_rb.status_code == 404
+
+
+def test_frozen_baseline_floor_created_once_enforced_and_skipped_on_dry_run(tmp_path, monkeypatch):
+    data_dir, art_dir, ver_dir, eng, LocalSession = _make_env(tmp_path)
+    baseline_path = ver_dir / "BASELINE.json"
+    monkeypatch.setattr(cl_mod.ml_classifier_service, "reload", lambda: None)
+
+    try:
+        with LocalSession() as db:
+            _add_log(db, "bl-1", "both layers confirmed jailbreak prompt for baseline", "BLOCK", "JAILBREAK", "BOTH")
+            db.commit()
+
+            # Dry-run must NOT create BASELINE.json.
+            svc = ContinuousLearningService(data_dir=data_dir, artifacts_dir=art_dir, versions_dir=ver_dir)
+            dry = svc.retrain_from_security_database(db, dry_run=True)
+            assert dry["reason"] == "dry-run"
+            assert not baseline_path.exists()
+
+            # First real run creates BASELINE.json from the serving model metrics.
+            svc_pass = ContinuousLearningService(
+                data_dir=data_dir, artifacts_dir=art_dir, versions_dir=ver_dir, tolerance=0.5, baseline_tolerance=0.5
+            )
+            r1 = svc_pass.retrain_from_security_database(db)
+            assert r1["promoted"] is True
+            assert baseline_path.exists()
+            saved_baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+            assert saved_baseline["version"] == "base-v1"
+            assert "macro_f1" in saved_baseline and "benign_recall" in saved_baseline
+            assert "timestamp" in saved_baseline
+
+            # Running again does NOT overwrite BASELINE.json.
+            _add_log(db, "bl-2", "another expert verified jailbreak prompt string", "BLOCK", "JAILBREAK", "BOTH")
+            db.commit()
+            svc_pass.retrain_from_security_database(db)
+            assert json.loads(baseline_path.read_text(encoding="utf-8")) == saved_baseline
+
+            # Force candidate to pass the 0.01 active check, yet fail the frozen baseline floor.
+            high_floor = {
+                "version": "golden-v0",
+                "macro_f1": 1.0,
+                "benign_recall": 1.0,
+                "timestamp": "2026-12-01T00:00:00+00:00",
+            }
+            baseline_path.write_text(json.dumps(high_floor, indent=2), encoding="utf-8")
+            _add_log(db, "bl-3", "third verified jailbreak prompt for floor test", "BLOCK", "JAILBREAK", "BOTH")
+            db.commit()
+            svc_floor = ContinuousLearningService(
+                data_dir=data_dir, artifacts_dir=art_dir, versions_dir=ver_dir, tolerance=0.5, baseline_tolerance=0.01
+            )
+            # Only enforce failure if candidate macro_f1/benign_recall is below 0.99; mock _score_model cleanly.
+            monkeypatch.setattr(
+                cl_mod,
+                "_score_model",
+                lambda *a, **kw: {
+                    "accuracy": 0.90,
+                    "macro_precision": 0.90,
+                    "macro_recall": 0.90,
+                    "macro_f1": 0.90,
+                    "benign_recall": 0.95,
+                },
+            )
+            r_floor = svc_floor.retrain_from_security_database(db)
+            assert r_floor["promoted"] is False
+            assert r_floor["gate"]["macro_f1_ok"] is True
+            assert r_floor["gate"]["benign_recall_ok"] is True
+            assert r_floor["gate"]["baseline_macro_f1_ok"] is False
+            assert "below frozen baseline floor" in r_floor["reason"]
+            assert json.loads(baseline_path.read_text(encoding="utf-8")) == high_floor
+    finally:
+        eng.dispose()
+

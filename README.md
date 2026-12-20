@@ -204,6 +204,8 @@ npm run dev
 
 ## 8. Docker Deployment
 
+*For SQLite operations, backups, migrations, health checks, and recovery, see [docs/DATABASE_RUNBOOK.md](docs/DATABASE_RUNBOOK.md).*
+
 To launch the complete containerized stack:
 
 ```bash
