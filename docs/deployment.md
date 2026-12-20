@@ -68,3 +68,23 @@ To use local open-source models with zero API cost:
    OLLAMA_MODEL=llama3.2
    ```
 4. Safe allowed prompts will now be forwarded directly to your local Ollama instance.
+
+---
+
+## 4. Backup and Restore
+
+**Warning:** Never copy the `.db` file by hand while the app is running (WAL mode keeps recent writes in `-wal`/`-shm` sidecar files).
+
+### Create and Verify a Backup
+```bash
+cd backend
+python scripts/db_backup.py --label manual
+python scripts/db_backup.py --check ../backups/<backup_file>.db
+```
+*(Or via Makefile: `make db-backup` and `make db-backup-check file=../backups/<backup_file>.db`. Only `manual` and `scheduled` backups rotate automatically; `pre_*` safety backups are never auto-deleted. For PostgreSQL, use `pg_dump`.)*
+
+### Restore a SQLite Backup
+1. Stop the backend application.
+2. Copy the chosen verified backup file over `backend/firewall.db`.
+3. Delete any leftover `backend/firewall.db-wal` and `backend/firewall.db-shm` files.
+4. Start the backend application.

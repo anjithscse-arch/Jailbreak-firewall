@@ -1,11 +1,13 @@
 """Audit logging API router."""
 
+import logging
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.detection_event import DetectionEvent
 from app.models.prompt_record import PromptRecord
 from app.models.user import User
 from app.dependencies import get_admin_user
@@ -18,6 +20,7 @@ from app.schemas.logs import (
 from app.schemas.common import ApiResponse, PaginatedData
 from app.services.logging_service import logging_service
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/logs", tags=["Audit Logs"])
 
 
@@ -123,6 +126,17 @@ async def delete_log(
     if not record:
         raise HTTPException(status_code=404, detail=f"Log record '{request_id}' not found.")
 
+    events_removed = (
+        db.query(DetectionEvent)
+        .filter(DetectionEvent.request_id == request_id)
+        .count()
+    )
     db.delete(record)
     db.commit()
+    logger.info(
+        "Audit log deleted by admin='%s' request_id='%s' events_removed=%d",
+        admin.username,
+        request_id,
+        events_removed,
+    )
     return ApiResponse(success=True, message="Log entry deleted successfully", data=True)

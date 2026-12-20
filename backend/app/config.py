@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     MAX_PROMPT_LENGTH: int = 10000
     MAX_BATCH_SIZE: int = 50
     LOG_FULL_PROMPTS: bool = False
+    BACKUP_DIR: str = "backups"
+    BACKUP_KEEP: int = 14
+    LOG_RETENTION_DAYS: int = 0  # 0 disables pruning
 
     # CORS
     CORS_ORIGINS: Union[str, List[str]] = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://localhost:80"

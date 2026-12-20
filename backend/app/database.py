@@ -226,3 +226,23 @@ def init_db(target_engine=engine):
     except Exception as e:
         logger.error(f"Failed to initialize database schema: {e}")
         raise
+
+
+def shutdown_database(target_engine=engine) -> None:
+    """Checkpoint WAL for SQLite file databases and dispose the engine connection pool."""
+    try:
+        url_str = str(target_engine.url)
+        is_sqlite = target_engine.dialect.name == "sqlite"
+        is_memory = _is_sqlite_memory_url(url_str)
+        if is_sqlite and not is_memory:
+            with target_engine.connect() as conn:
+                conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+                if conn.in_transaction():
+                    conn.commit()
+            target_engine.dispose()
+            logger.info("Database shutdown complete: WAL checkpointed and engine disposed.")
+        else:
+            target_engine.dispose()
+            logger.info("Database shutdown complete: engine disposed.")
+    except Exception as exc:
+        logger.warning("Database shutdown encountered error: %s", exc)

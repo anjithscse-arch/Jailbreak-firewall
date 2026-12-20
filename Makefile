@@ -1,4 +1,4 @@
-.PHONY: help install seed train test run-backend run-frontend docker-up docker-down migrate db-revision db-current db-check
+.PHONY: help install seed train test run-backend run-frontend docker-up docker-down migrate db-revision db-current db-check db-backup db-backup-check
 
 help:
 	@echo "AI Prompt Injection and Jailbreak Detection Firewall"
@@ -47,3 +47,9 @@ db-current:
 
 db-check:
 	cd backend && python scripts/db_health_report.py
+
+db-backup:
+	cd backend && python scripts/db_backup.py
+
+db-backup-check:
+	cd backend && python scripts/db_backup.py --check "$(file)"

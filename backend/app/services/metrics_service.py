@@ -93,24 +93,37 @@ class MetricsService:
         }
 
     def get_timeline(self, db: Session, hours: int = 24) -> List[Dict[str, Any]]:
-        """Generate time-series request buckets grouped by hour in UTC."""
-        now = datetime.now(timezone.utc)
-        start_time = now - timedelta(hours=hours)
+        """Generate exactly `hours` UTC hour-floor buckets ending with the current hour.
 
-        records = (
-            db.query(PromptRecord)
-            .filter(PromptRecord.created_at >= start_time)
+        Buckets are keyed internally by full UTC hour-floor datetimes and emitted
+        oldest to newest. When the window crosses UTC midnight, labels use
+        ``"%d %H:00"`` so every label in the response stays unambiguous.
+        """
+        now = datetime.now(timezone.utc)
+        current_hour = now.replace(minute=0, second=0, microsecond=0)
+        bucket_dts = [current_hour - timedelta(hours=i) for i in range(hours - 1, -1, -1)]
+        if not bucket_dts:
+            return []
+
+        first_bucket = bucket_dts[0]
+        spans_multiple_dates = bucket_dts[0].date() != bucket_dts[-1].date()
+        label_fmt = "%d %H:00" if spans_multiple_dates else "%H:00"
+
+        rows = (
+            db.query(
+                PromptRecord.created_at,
+                PromptRecord.decision,
+                PromptRecord.processing_time_ms,
+            )
+            .filter(PromptRecord.created_at >= first_bucket)
             .order_by(PromptRecord.created_at.asc())
             .all()
         )
 
-        # Bucket by hour
-        buckets: Dict[str, Dict[str, Any]] = {}
-        for i in range(hours):
-            bucket_dt = start_time + timedelta(hours=i)
-            key = bucket_dt.strftime("%H:00")
-            buckets[key] = {
-                "timestamp": key,
+        buckets: Dict[datetime, Dict[str, Any]] = {}
+        for bucket_dt in bucket_dts:
+            buckets[bucket_dt] = {
+                "timestamp": bucket_dt.strftime(label_fmt),
                 "total": 0,
                 "allowed": 0,
                 "blocked": 0,
@@ -118,20 +131,21 @@ class MetricsService:
                 "latencies": [],
             }
 
-        for r in records:
-            key = r.created_at.strftime("%H:00")
-            if key in buckets:
-                buckets[key]["total"] += 1
-                if r.decision == "ALLOW":
-                    buckets[key]["allowed"] += 1
-                elif r.decision == "BLOCK":
-                    buckets[key]["blocked"] += 1
+        for created_at, decision, processing_time_ms in rows:
+            ts = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=timezone.utc)
+            bucket_key = ts.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+            if bucket_key in buckets:
+                buckets[bucket_key]["total"] += 1
+                if decision == "ALLOW":
+                    buckets[bucket_key]["allowed"] += 1
+                elif decision == "BLOCK":
+                    buckets[bucket_key]["blocked"] += 1
                 else:
-                    buckets[key]["review"] += 1
-                buckets[key]["latencies"].append(r.processing_time_ms)
+                    buckets[bucket_key]["review"] += 1
+                buckets[bucket_key]["latencies"].append(processing_time_ms)
 
         timeline = []
-        for key, data in buckets.items():
+        for data in buckets.values():
             lats = data.pop("latencies")
             data["avg_latency_ms"] = round(float(sum(lats) / len(lats)), 2) if lats else 0.0
             timeline.append(data)

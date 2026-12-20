@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 
 from app.config import settings
 from app.core.startup_checks import validate_security_settings
-from app.database import SessionLocal, init_db
+from app.database import SessionLocal, init_db, shutdown_database
 from app.api import api_router
 from app.core.exceptions import FirewallException
 
@@ -63,6 +63,7 @@ async def lifespan(app: FastAPI):
     yield
 
     logger.info("Shutting down AI Prompt Firewall...")
+    shutdown_database()
 
 
 app = FastAPI(
