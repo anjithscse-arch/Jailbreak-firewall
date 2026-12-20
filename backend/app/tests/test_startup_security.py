@@ -209,3 +209,54 @@ def test_lifespan_raises_when_init_db_fails(monkeypatch):
     with pytest.raises(RuntimeError, match="simulated db failure"):
         with TestClient(main_module.app):
             pass
+
+
+def _read_env_example_jwt() -> str:
+    env_example = settings.BASE_DIR.parent / ".env.example"
+    for line in env_example.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("JWT_SECRET_KEY="):
+            return stripped.split("=", 1)[1].strip().strip('"').strip("'")
+    raise AssertionError("JWT_SECRET_KEY not found in .env.example")
+
+
+def test_robust_placeholder_and_weak_jwt_detection():
+    env_example_jwt = _read_env_example_jwt()
+    errors, warnings = validate_security_settings(_cfg(JWT_SECRET_KEY=env_example_jwt))
+    assert any("placeholder" in e.lower() for e in errors)
+    assert all(env_example_jwt not in m for m in errors + warnings)
+
+    replace_long = "REPLACE_WITH_ANYTHING_LONG_ENOUGH_TO_PASS_32"
+    errors, warnings = validate_security_settings(_cfg(JWT_SECRET_KEY=replace_long))
+    assert any("placeholder" in e.lower() for e in errors)
+    assert all(replace_long not in m for m in errors + warnings)
+
+    for variant in ("contains-your-secret-value-long-enough-1234", "PleaseChangeMeNowLongEnough1234567890", "change-this-custom-long-value-1234567890"):
+        errors, warnings = validate_security_settings(_cfg(JWT_SECRET_KEY=variant))
+        assert any("placeholder" in e.lower() for e in errors), variant
+        assert all(variant not in m for m in errors + warnings)
+
+    weak_low_entropy = "ab" * 20
+    errors, warnings = validate_security_settings(_cfg(JWT_SECRET_KEY=weak_low_entropy))
+    assert any("unique characters" in e.lower() for e in errors)
+    assert all(weak_low_entropy not in m for m in errors + warnings)
+
+    errors, warnings = validate_security_settings(
+        _cfg(ENVIRONMENT="development", JWT_SECRET_KEY=weak_low_entropy, ADMIN_PASSWORD="")
+    )
+    assert errors == []
+    assert any("unique characters" in w.lower() for w in warnings)
+    assert all(weak_low_entropy not in m for m in errors + warnings)
+
+    strong = secrets.token_urlsafe(48)
+    errors, warnings = validate_security_settings(_cfg(JWT_SECRET_KEY=strong))
+    assert errors == []
+    assert warnings == []
+
+
+def test_env_example_jwt_is_always_flagged_as_placeholder():
+    env_example_jwt = _read_env_example_jwt()
+    errors, warnings = validate_security_settings(_cfg(JWT_SECRET_KEY=env_example_jwt))
+    assert any("placeholder" in e.lower() for e in errors)
+    assert all(env_example_jwt not in m for m in errors + warnings)
+
