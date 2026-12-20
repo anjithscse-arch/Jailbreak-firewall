@@ -4,6 +4,7 @@ import logging
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.database import get_db
@@ -33,8 +34,6 @@ async def get_active_model(db: Session = Depends(get_db)):
     meta = ml_classifier_service.get_metadata()
     return ApiResponse(success=True, data=meta)
 
-
-from app.services.continuous_learning_service import continuous_learning_service
 
 @router.post("/retrain", summary="Trigger model retraining")
 async def retrain_active_model(
@@ -81,16 +80,46 @@ async def retrain_active_model(
     )
 
 
+from app.services.continuous_learning_service import (
+    ContinuousLearningBusy,
+    continuous_learning_service,
+)
+
 @router.post("/learn-new-attacks", summary="Continuous Learning Loop: Retrain model on newly logged attacks")
 async def learn_new_attacks(
     db: Session = Depends(get_db),
     admin: User = Depends(get_admin_user),
 ):
-    """Adaptive feedback loop: retrain ML classifier on captured attacks from Security Database."""
-    meta = continuous_learning_service.retrain_from_security_database(db=db)
+    """Adaptive feedback loop: retrain ML classifier on eligible logged samples with quality gating."""
+    try:
+        meta = await run_in_threadpool(
+            continuous_learning_service.retrain_from_security_database,
+            db,
+        )
+    except ContinuousLearningBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if meta.get("promoted"):
+        msg = "Continuous Learning Loop completed: candidate model passed gate and was promoted."
+    else:
+        msg = f"Continuous Learning Loop completed: candidate model was not promoted ({meta.get('reason')})."
+    return ApiResponse(success=True, message=msg, data=meta)
+
+
+@router.post("/rollback/{version}", summary="Rollback serving ML model to a previous archived version")
+async def rollback_model_version(
+    version: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """Restore serving artifacts from an archived version, activate in registry, and reload."""
+    try:
+        result = await run_in_threadpool(continuous_learning_service.rollback_to, db, version)
+    except (FileNotFoundError, LookupError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ApiResponse(
         success=True,
-        message="Continuous Learning Loop completed: Model retrained on newly captured attacks!",
-        data=meta,
+        message=f"Rolled back serving model to '{version}'.",
+        data=result,
     )
 

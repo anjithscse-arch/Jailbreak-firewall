@@ -24,6 +24,7 @@ htmlcov/
 backend/app/ml/artifacts/*.joblib
 backend/app/ml/artifacts/*.json
 !backend/app/ml/artifacts/.gitkeep
+backend/app/ml/artifacts_versions/
 backend/models/*.joblib
 !backend/models/.gitkeep
 

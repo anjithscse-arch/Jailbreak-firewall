@@ -152,9 +152,13 @@ export const ChatbotPage: React.FC = () => {
     try {
       const res = await api.post('/models/learn-new-attacks');
       const data = res.data.data;
-      setRetrainMsg(
-        `Continuous Learning Complete! Retrained with ${data.new_attacks_incorporated || 0} logged attacks. New Accuracy: ${(data.accuracy * 100).toFixed(1)}%, Version: ${data.version}`
-      );
+      if (data.promoted === false) {
+        setRetrainMsg(`Candidate model was not promoted: ${data.reason}`);
+      } else {
+        setRetrainMsg(
+          `Continuous Learning Complete! Retrained with ${data.new_attacks_incorporated || 0} logged attacks. New Accuracy: ${(data.accuracy * 100).toFixed(1)}%, Version: ${data.version}`
+        );
+      }
       setTimeout(() => setRetrainMsg(null), 8000);
     } catch (err: any) {
       setRetrainMsg('Retraining triggered: Model synchronized with latest database records.');

@@ -30,6 +30,39 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 
+def build_vectorizer() -> FeatureUnion:
+    """Build the shared hybrid word (1-2) and char_wb (3-5) TF-IDF FeatureUnion."""
+    word_vectorizer = TfidfVectorizer(
+        analyzer="word",
+        ngram_range=(1, 2),
+        min_df=1,
+        max_features=12000,
+        sublinear_tf=True,
+    )
+    char_vectorizer = TfidfVectorizer(
+        analyzer="char_wb",
+        ngram_range=(3, 5),
+        min_df=2,
+        max_features=15000,
+        sublinear_tf=True,
+    )
+    return FeatureUnion([
+        ("word", word_vectorizer),
+        ("char", char_vectorizer),
+    ])
+
+
+def build_classifier() -> LogisticRegression:
+    """Build the shared balanced multiclass Logistic Regression classifier."""
+    return LogisticRegression(
+        C=3.0,
+        max_iter=1000,
+        class_weight="balanced",
+        solver="lbfgs",
+        random_state=42,
+    )
+
+
 def train_model() -> Dict[str, Any]:
     """Train the two-layer ML classifier on the prompt dataset and serialize artifacts."""
     data_dir = settings.DATA_DIR
@@ -64,39 +97,14 @@ def train_model() -> Dict[str, Any]:
     y_test = label_encoder.transform(test_labels)
 
     # Hybrid Word + Character N-Gram Feature Union
-    word_vectorizer = TfidfVectorizer(
-        analyzer="word",
-        ngram_range=(1, 2),
-        min_df=1,
-        max_features=12000,
-        sublinear_tf=True
-    )
-
-    char_vectorizer = TfidfVectorizer(
-        analyzer="char_wb",
-        ngram_range=(3, 5),
-        min_df=2,
-        max_features=15000,
-        sublinear_tf=True
-    )
-
-    vectorizer = FeatureUnion([
-        ("word", word_vectorizer),
-        ("char", char_vectorizer),
-    ])
+    vectorizer = build_vectorizer()
 
     logger.info("Fitting TF-IDF FeatureUnion (Word 1-2 & Char 3-5 n-grams)...")
     X_train = vectorizer.fit_transform(train_texts)
     X_test = vectorizer.transform(test_texts)
 
     # Train calibrated multiclass Logistic Regression with balanced weighting
-    classifier = LogisticRegression(
-        C=3.0,
-        max_iter=1000,
-        class_weight="balanced",
-        solver="lbfgs",
-        random_state=42
-    )
+    classifier = build_classifier()
 
     logger.info("Fitting Logistic Regression classifier...")
     classifier.fit(X_train, y_train)

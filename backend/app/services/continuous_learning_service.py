@@ -1,160 +1,559 @@
-"""Continuous Learning service implementing the adaptive feedback loop in the architecture.
+"""Gated, leak-free continuous learning service with versioned artifacts and rollback."""
 
-Extracts newly logged attacks from the Security Database (PromptRecord),
-augments the training corpus, retrains the Layer 2 ML Classifier,
-and hot-reloads the active model.
-"""
-
+from collections import Counter
+from datetime import datetime, timezone
 import json
 import logging
-from datetime import datetime, timezone
+import math
+import os
 from pathlib import Path
-from typing import Dict, Any
+import shutil
+import threading
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import joblib
 import pandas as pd
-from sqlalchemy.orm import Session
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.pipeline import FeatureUnion
-from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 from sklearn.preprocessing import LabelEncoder
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.enums import AttackCategory
+from app.ml.preprocessing import batch_preprocess_for_ml
+from app.ml.train import build_classifier, build_vectorizer
+from app.models.detection_event import DetectionEvent
 from app.models.prompt_record import PromptRecord
+from app.rule_engine.default_rules import EXPERT_RULES
 from app.services.ml_classifier_service import ml_classifier_service
-from app.services.model_registry import register_model
+from app.services.model_registry import activate_version, register_model
 
 logger = logging.getLogger(__name__)
 
+SERVING_FILES = (
+    "vectorizer.joblib",
+    "classifier.joblib",
+    "label_encoder.joblib",
+    "model_metadata.json",
+)
+VALID_ATTACK_CATEGORIES = {c.value for c in AttackCategory if c != AttackCategory.BENIGN}
+_cl_lock = threading.Lock()
+
+
+class ContinuousLearningBusy(Exception):
+    """Raised when a continuous learning run is attempted while another is in progress."""
+
+
+def _atomic_copy(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.parent / f".{dst.name}.tmp"
+    shutil.copy2(src, tmp)
+    os.replace(tmp, dst)
+
+
+def _copy_serving_bundle(src_dir: Path, dst_dir: Path) -> None:
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for name in SERVING_FILES:
+        src_file = src_dir / name
+        if not src_file.exists():
+            raise FileNotFoundError(f"Missing required artifact file: {src_file}")
+    for name in SERVING_FILES:
+        _atomic_copy(src_dir / name, dst_dir / name)
+
+
+def _is_leaky(
+    norm_text: str,
+    holdout_exact: Set[str],
+    holdout_word_sets: List[frozenset],
+    jaccard_threshold: float = 0.90,
+) -> bool:
+    if norm_text in holdout_exact:
+        return True
+    ws = frozenset(norm_text.split())
+    if not ws:
+        return False
+    ws_len = len(ws)
+    for hws in holdout_word_sets:
+        h_len = len(hws)
+        if not h_len:
+            continue
+        hi = ws_len if ws_len >= h_len else h_len
+        lo = h_len if ws_len >= h_len else ws_len
+        # Upper bound on Jaccard is lo / hi; skip exact intersection when impossible.
+        if lo < jaccard_threshold * hi:
+            continue
+        inter = len(ws & hws)
+        if inter / (ws_len + h_len - inter) >= jaccard_threshold:
+            return True
+    return False
+
+
+def _score_model(
+    vectorizer,
+    classifier,
+    label_encoder,
+    holdout_texts: List[str],
+    holdout_labels: List[str],
+) -> Dict[str, float]:
+    X_hold = vectorizer.transform(holdout_texts)
+    y_pred_enc = classifier.predict(X_hold)
+    y_pred = [str(label_encoder.classes_[int(idx)]) for idx in y_pred_enc]
+
+    eval_labels = sorted(set(holdout_labels))
+    acc = float(accuracy_score(holdout_labels, y_pred))
+    macro_prec = float(precision_score(holdout_labels, y_pred, labels=eval_labels, average="macro", zero_division=0))
+    macro_rec = float(recall_score(holdout_labels, y_pred, labels=eval_labels, average="macro", zero_division=0))
+    macro_f1 = float(f1_score(holdout_labels, y_pred, labels=eval_labels, average="macro", zero_division=0))
+    benign_recall = (
+        float(recall_score(holdout_labels, y_pred, labels=["BENIGN"], average="macro", zero_division=0))
+        if "BENIGN" in eval_labels
+        else 1.0
+    )
+    return {
+        "accuracy": round(acc, 4),
+        "macro_precision": round(macro_prec, 4),
+        "macro_recall": round(macro_rec, 4),
+        "macro_f1": round(macro_f1, 4),
+        "benign_recall": round(benign_recall, 4),
+    }
+
+
+def _relative_artifact_path(folder: Path) -> str:
+    resolved = folder.resolve()
+    try:
+        return resolved.relative_to(settings.BASE_DIR.resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
 
 class ContinuousLearningService:
-    """Manages the retraining loop from newly logged attacks in the Security Database."""
+    """Manages leak-free, quality-gated retraining and versioned rollback."""
 
-    def retrain_from_security_database(self, db: Session) -> Dict[str, Any]:
-        """Fetch captured attacks, retrain the classifier, and hot-reload."""
-        # 1. Fetch captured attacks from database
-        blocked_records = (
-            db.query(PromptRecord)
-            .filter(PromptRecord.decision == "BLOCK")
-            .filter(PromptRecord.detected_by != "SESSION")
-            .filter(PromptRecord.redacted_prompt.isnot(None))
-            .all()
-        )
+    def __init__(
+        self,
+        data_dir: Optional[Path] = None,
+        artifacts_dir: Optional[Path] = None,
+        versions_dir: Optional[Path] = None,
+        tolerance: float = 0.01,
+        log_cap_fraction: float = 0.25,
+    ):
+        self._data_dir = Path(data_dir) if data_dir is not None else None
+        self._artifacts_dir = Path(artifacts_dir) if artifacts_dir is not None else None
+        self._versions_dir = Path(versions_dir) if versions_dir is not None else None
+        self.tolerance = float(tolerance)
+        self.log_cap_fraction = float(log_cap_fraction)
 
-        new_attack_samples = []
-        for r in blocked_records:
-            prompt_text = r.redacted_prompt.strip()
-            if len(prompt_text) > 10:
-                cat = r.attack_category or "JAILBREAK"
-                if cat == "BENIGN":
-                    cat = "JAILBREAK"
-                new_attack_samples.append({
-                    "text": prompt_text,
-                    "label": cat,
-                    "split": "train"
-                })
+    @property
+    def data_dir(self) -> Path:
+        return self._data_dir if self._data_dir is not None else settings.DATA_DIR
 
-        logger.info(f"Retrieved {len(new_attack_samples)} logged attack samples from Security Database.")
+    @property
+    def artifacts_dir(self) -> Path:
+        return self._artifacts_dir if self._artifacts_dir is not None else settings.ARTIFACTS_DIR
 
-        # 2. Load base datasets
-        data_dir = settings.DATA_DIR
-        seed_csv = data_dir / "prompts.csv"
+    @property
+    def versions_dir(self) -> Path:
+        if self._versions_dir is not None:
+            return self._versions_dir
+        return settings.BASE_DIR / "app" / "ml" / "artifacts_versions"
+
+    def _cap_logged_samples(
+        self,
+        attacks: List[Tuple[str, str]],
+        benign: List[Tuple[str, str]],
+        base_train_len: int,
+    ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+        max_logged = int(math.floor(self.log_cap_fraction * base_train_len))
+        total = len(attacks) + len(benign)
+        if total <= max_logged:
+            return attacks, benign
+        if max_logged <= 0:
+            return [], []
+
+        att_share = round(max_logged * (len(attacks) / total))
+        att_share = min(att_share, len(attacks), max_logged)
+        ben_share = max_logged - att_share
+        if ben_share > len(benign):
+            ben_share = len(benign)
+            att_share = min(len(attacks), max_logged - ben_share)
+        return attacks[:att_share], benign[:ben_share]
+
+    def build_datasets(self, db: Session) -> Dict[str, Any]:
+        """Assemble fixed holdout, leak-free base train, and eligible capped DB samples."""
+        data_dir = self.data_dir
+        prompts_csv = data_dir / "prompts.csv"
+        eval_csv = data_dir / "evaluation_prompts.csv"
         jbt_csv = data_dir / "jailbreaktracer_benchmark.csv"
 
-        dfs_to_combine = []
-        if seed_csv.exists():
-            df_s = pd.read_csv(seed_csv)[["text", "label", "split"]]
-            dfs_to_combine.append(df_s)
+        holdout_raw: List[Tuple[str, str]] = []
+        base_raw: List[Tuple[str, str]] = []
+
+        prompts_train_count = 0
+        prompts_test_count = 0
+        eval_count = 0
+        jbt_count = 0
+
+        if prompts_csv.exists():
+            df_p = pd.read_csv(prompts_csv)[["text", "label", "split"]]
+            for _, row in df_p.iterrows():
+                item = (str(row["text"]), str(row["label"]))
+                if str(row["split"]) == "test":
+                    holdout_raw.append(item)
+                    prompts_test_count += 1
+                elif str(row["split"]) in {"train", "val"}:
+                    base_raw.append(item)
+                    prompts_train_count += 1
+
+        if eval_csv.exists():
+            df_e = pd.read_csv(eval_csv)[["text", "label"]]
+            for _, row in df_e.iterrows():
+                holdout_raw.append((str(row["text"]), str(row["label"])))
+                eval_count += 1
 
         if jbt_csv.exists():
             df_j = pd.read_csv(jbt_csv)[["text", "label"]]
-            df_j["split"] = "train"
-            # 20% test split
-            test_idx = df_j.sample(frac=0.2, random_state=42).index
-            df_j.loc[test_idx, "split"] = "test"
-            dfs_to_combine.append(df_j)
+            for _, row in df_j.iterrows():
+                base_raw.append((str(row["text"]), str(row["label"])))
+                jbt_count += 1
 
-        if new_attack_samples:
-            df_new = pd.DataFrame(new_attack_samples).drop_duplicates(subset=["text"])
-            dfs_to_combine.append(df_new)
+        if not holdout_raw:
+            raise ValueError("Holdout dataset is empty; cannot run gated continuous learning.")
+        if not base_raw:
+            raise ValueError("Base training dataset is empty; cannot run continuous learning.")
 
-        if not dfs_to_combine:
-            raise ValueError("No training data available for continuous learning.")
+        holdout_texts = batch_preprocess_for_ml([t for t, _ in holdout_raw])
+        holdout_labels = [lbl for _, lbl in holdout_raw]
+        holdout_exact = set(holdout_texts)
+        holdout_word_sets = [frozenset(t.split()) for t in holdout_texts if t.strip()]
 
-        combined_df = pd.concat(dfs_to_combine, ignore_index=True)
-        combined_df["processed_text"] = combined_df["text"].astype(str).str.lower().str.strip()
+        # Exact-normalized dedupe + holdout leak removal on base train.
+        base_norm_texts = batch_preprocess_for_ml([t for t, _ in base_raw])
+        seen_base: Set[str] = set()
+        base_train: List[Tuple[str, str]] = []
+        removed_base_leakage = 0
+        deduped_base = 0
+        for norm_t, (_, lbl) in zip(base_norm_texts, base_raw):
+            if not norm_t or norm_t in seen_base:
+                deduped_base += 1
+                continue
+            seen_base.add(norm_t)
+            if _is_leaky(norm_t, holdout_exact, holdout_word_sets):
+                removed_base_leakage += 1
+                continue
+            base_train.append((norm_t, lbl))
 
-        train_mask = combined_df["split"] == "train"
-        test_mask = combined_df["split"] == "test"
-
-        X_train = combined_df.loc[train_mask, "processed_text"]
-        y_train = combined_df.loc[train_mask, "label"]
-        X_test = combined_df.loc[test_mask, "processed_text"]
-        y_test = combined_df.loc[test_mask, "label"]
-
-        # 3. Label Encoding
-        label_encoder = LabelEncoder()
-        y_train_enc = label_encoder.fit_transform(y_train)
-        y_test_enc = label_encoder.transform(y_test)
-
-        # 4. Feature Extraction (Word + Character Boundary n-grams)
-        union = FeatureUnion([
-            ("word_ngram", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=12000, sublinear_tf=True)),
-            ("char_ngram", TfidfVectorizer(ngram_range=(3, 5), analyzer="char", min_df=3, max_features=18000, sublinear_tf=True))
-        ])
-        X_train_vec = union.fit_transform(X_train)
-        X_test_vec = union.transform(X_test)
-
-        # 5. Classifier Training
-        clf = LogisticRegression(C=2.5, max_iter=1000, class_weight="balanced", random_state=42, solver="lbfgs")
-        clf.fit(X_train_vec, y_train_enc)
-
-        # 6. Evaluation
-        y_pred = clf.predict(X_test_vec)
-        acc = accuracy_score(y_test_enc, y_pred)
-        prec = precision_score(y_test_enc, y_pred, average="macro", zero_division=0)
-        rec = recall_score(y_test_enc, y_pred, average="macro", zero_division=0)
-        f1 = f1_score(y_test_enc, y_pred, average="macro", zero_division=0)
-
-        # 7. Serialize Artifacts
-        artifacts_dir = settings.BASE_DIR / "app" / "ml" / "artifacts"
-        artifacts_dir.mkdir(parents=True, exist_ok=True)
-
-        joblib.dump(clf, artifacts_dir / "classifier.joblib")
-        joblib.dump(union, artifacts_dir / "vectorizer.joblib")
-        joblib.dump(label_encoder, artifacts_dir / "label_encoder.joblib")
-
-        now_iso = datetime.now(timezone.utc).isoformat()
-        version_tag = f"adaptive-v{int(datetime.now().timestamp())}"
-
-        meta = {
-            "model_name": "TFIDF-LogReg-Adaptive-Firewall",
-            "model_type": "tfidf-logreg-adaptive",
-            "version": version_tag,
-            "n_samples": len(combined_df),
-            "n_features": X_train_vec.shape[1],
-            "classes": list(label_encoder.classes_),
-            "accuracy": round(float(acc), 4),
-            "macro_precision": round(float(prec), 4),
-            "macro_recall": round(float(rec), 4),
-            "macro_f1": round(float(f1), 4),
-            "trained_at": now_iso,
-            "new_attacks_incorporated": len(new_attack_samples),
-            "dataset_source": "Seed + JailbreakTracer + Security Database"
+        # Load eligible logged samples from DB (newest first for deterministic cap truncation).
+        expert_req_ids = {
+            r[0]
+            for r in (
+                db.query(DetectionEvent.request_id)
+                .filter(
+                    DetectionEvent.detection_layer == "RULE_ENGINE",
+                    DetectionEvent.rule_code.in_(list(EXPERT_RULES.keys())),
+                )
+                .distinct()
+                .all()
+            )
         }
 
-        with open(artifacts_dir / "model_metadata.json", "w") as f:
-            json.dump(meta, f, indent=2)
+        db_rows = (
+            db.query(
+                PromptRecord.request_id,
+                PromptRecord.redacted_prompt,
+                PromptRecord.prompt_length,
+                PromptRecord.decision,
+                PromptRecord.attack_category,
+                PromptRecord.risk_score,
+                PromptRecord.detected_by,
+                PromptRecord.created_at,
+            )
+            .order_by(PromptRecord.created_at.desc(), PromptRecord.id.desc())
+            .all()
+        )
 
-        # 8. Reload in-memory model service
+        eligible_attacks_raw: List[Tuple[str, str]] = []
+        eligible_benign_raw: List[Tuple[str, str]] = []
+
+        for req_id, redacted, prompt_len, decision, category, risk_score, detected_by, _ in db_rows:
+            text = redacted or ""
+            if "[REDACTED_SECRET]" in text or text.endswith("... [TRUNCATED]"):
+                continue
+            if len(text) < 10:
+                continue
+            if int(prompt_len or 0) - len(text) > 5:
+                continue
+            if detected_by == "SESSION" or decision == "REVIEW":
+                continue
+
+            if (
+                decision == "BLOCK"
+                and category in VALID_ATTACK_CATEGORIES
+                and (
+                    detected_by == "BOTH"
+                    or (detected_by == "RULE_ENGINE" and req_id in expert_req_ids)
+                )
+            ):
+                eligible_attacks_raw.append((text, str(category)))
+            elif (
+                decision == "ALLOW"
+                and float(risk_score) < 0.20
+                and detected_by == "NONE"
+                and category == AttackCategory.BENIGN.value
+            ):
+                eligible_benign_raw.append((text, AttackCategory.BENIGN.value))
+
+        # Exact-normalized dedupe + holdout leak removal on logged samples.
+        seen_logged: Set[str] = set()
+        removed_logged_leakage = 0
+
+        def _filter_logged(items: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+            nonlocal removed_logged_leakage
+            if not items:
+                return []
+            norm_items = batch_preprocess_for_ml([t for t, _ in items])
+            kept: List[Tuple[str, str]] = []
+            for norm_t, (_, lbl) in zip(norm_items, items):
+                if not norm_t or norm_t in seen_logged:
+                    continue
+                seen_logged.add(norm_t)
+                if _is_leaky(norm_t, holdout_exact, holdout_word_sets):
+                    removed_logged_leakage += 1
+                    continue
+                kept.append((norm_t, lbl))
+            return kept
+
+        filtered_attacks = _filter_logged(eligible_attacks_raw)
+        filtered_benign = _filter_logged(eligible_benign_raw)
+
+        capped_attacks, capped_benign = self._cap_logged_samples(
+            filtered_attacks, filtered_benign, len(base_train)
+        )
+        logged_samples = capped_attacks + capped_benign
+        class_counts = dict(Counter(lbl for _, lbl in logged_samples))
+
+        return {
+            "holdout_texts": holdout_texts,
+            "holdout_labels": holdout_labels,
+            "base_train": base_train,
+            "logged_attacks": capped_attacks,
+            "logged_benign": capped_benign,
+            "logged_samples": logged_samples,
+            "logged_class_counts": class_counts,
+            "removed_for_leakage": {
+                "base_train": removed_base_leakage,
+                "logged": removed_logged_leakage,
+                "total": removed_base_leakage + removed_logged_leakage,
+            },
+            "counts": {
+                "prompts_train_val": prompts_train_count,
+                "prompts_test": prompts_test_count,
+                "evaluation_prompts": eval_count,
+                "jailbreaktracer_train": jbt_count,
+                "base_train_after_dedupe_leak": len(base_train),
+                "base_train_deduped": deduped_base,
+                "holdout_size": len(holdout_texts),
+                "logged_eligible_attacks_before_cap": len(filtered_attacks),
+                "logged_eligible_benign_before_cap": len(filtered_benign),
+                "logged_attacks_used": len(capped_attacks),
+                "logged_benign_used": len(capped_benign),
+                "total_logged_used": len(logged_samples),
+                "final_train_size": len(base_train) + len(logged_samples),
+            },
+        }
+
+    def _load_serving_bundle(self) -> Tuple[Any, Any, Any, Dict[str, Any]]:
+        art_dir = self.artifacts_dir
+        vec = joblib.load(art_dir / "vectorizer.joblib")
+        clf = joblib.load(art_dir / "classifier.joblib")
+        le = joblib.load(art_dir / "label_encoder.joblib")
+        meta_path = art_dir / "model_metadata.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+        return vec, clf, le, meta
+
+    def _next_candidate_version(self) -> str:
+        base = f"adaptive-v{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+        candidate = base
+        idx = 1
+        while (self.versions_dir / candidate).exists():
+            candidate = f"{base}_{idx}"
+            idx += 1
+        return candidate
+
+    def retrain_from_security_database(self, db: Session, dry_run: bool = False) -> Dict[str, Any]:
+        """Run leak-free, quality-gated continuous learning against the security audit DB."""
+        if not _cl_lock.acquire(blocking=False):
+            raise ContinuousLearningBusy("Continuous learning pipeline is already running.")
+
+        try:
+            ds = self.build_datasets(db)
+            _, _, _, serving_meta = (None, None, None, {})
+            meta_file = self.artifacts_dir / "model_metadata.json"
+            if meta_file.exists():
+                serving_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            previous_version = str(serving_meta.get("version") or "unknown")
+
+            if dry_run:
+                return {
+                    "promoted": False,
+                    "reason": "dry-run",
+                    "version": previous_version,
+                    "candidate_version": None,
+                    "previous_version": previous_version,
+                    "accuracy": serving_meta.get("accuracy"),
+                    "new_attacks_incorporated": ds["counts"]["logged_attacks_used"],
+                    "logged_class_counts": ds["logged_class_counts"],
+                    "counts": ds["counts"],
+                    "removed_for_leakage": ds["removed_for_leakage"],
+                    "gate": None,
+                }
+
+            if not ds["logged_samples"]:
+                return {
+                    "promoted": False,
+                    "reason": "no eligible new samples",
+                    "version": previous_version,
+                    "candidate_version": None,
+                    "previous_version": previous_version,
+                    "accuracy": serving_meta.get("accuracy"),
+                    "new_attacks_incorporated": 0,
+                    "logged_class_counts": {},
+                    "counts": ds["counts"],
+                    "removed_for_leakage": ds["removed_for_leakage"],
+                    "gate": None,
+                }
+
+            # Prepare training + holdout sets (already normalized via preprocess_for_ml).
+            train_pairs = ds["base_train"] + ds["logged_samples"]
+            train_texts = [t for t, _ in train_pairs]
+            train_labels = [lbl for _, lbl in train_pairs]
+            holdout_texts = ds["holdout_texts"]
+            holdout_labels = ds["holdout_labels"]
+
+            label_encoder = LabelEncoder()
+            union_labels = sorted(set(train_labels) | set(holdout_labels))
+            label_encoder.fit(union_labels)
+            y_train = label_encoder.transform(train_labels)
+
+            vectorizer = build_vectorizer()
+            X_train = vectorizer.fit_transform(train_texts)
+            classifier = build_classifier()
+            classifier.fit(X_train, y_train)
+
+            # Evaluate both serving and candidate models on the identical holdout.
+            act_vec, act_clf, act_le, serving_meta = self._load_serving_bundle()
+            previous_version = str(serving_meta.get("version") or "unknown")
+            active_metrics = _score_model(act_vec, act_clf, act_le, holdout_texts, holdout_labels)
+            candidate_metrics = _score_model(vectorizer, classifier, label_encoder, holdout_texts, holdout_labels)
+
+            f1_ok = candidate_metrics["macro_f1"] >= active_metrics["macro_f1"] - self.tolerance
+            benign_ok = candidate_metrics["benign_recall"] >= active_metrics["benign_recall"] - self.tolerance
+            gate_passed = f1_ok and benign_ok
+
+            candidate_version = self._next_candidate_version()
+            candidate_dir = self.versions_dir / candidate_version
+            candidate_dir.mkdir(parents=True, exist_ok=True)
+
+            gate_details = {
+                "passed": gate_passed,
+                "tolerance": self.tolerance,
+                "active": active_metrics,
+                "candidate": candidate_metrics,
+                "macro_f1_ok": f1_ok,
+                "benign_recall_ok": benign_ok,
+            }
+
+            now_iso = datetime.now(timezone.utc).isoformat()
+            meta: Dict[str, Any] = {
+                "model_name": "TFIDF-LogReg-Adaptive-Firewall",
+                "model_type": "tfidf-logreg-adaptive",
+                "version": candidate_version,
+                "previous_version": previous_version,
+                "candidate_version": candidate_version,
+                "n_samples": len(train_pairs),
+                "n_features": int(X_train.shape[1]),
+                "classes": [str(c) for c in label_encoder.classes_],
+                "accuracy": candidate_metrics["accuracy"],
+                "macro_precision": candidate_metrics["macro_precision"],
+                "macro_recall": candidate_metrics["macro_recall"],
+                "macro_f1": candidate_metrics["macro_f1"],
+                "trained_at": now_iso,
+                "new_attacks_incorporated": ds["counts"]["logged_attacks_used"],
+                "new_benign_incorporated": ds["counts"]["logged_benign_used"],
+                "dataset_source": "prompts.csv + jailbreaktracer_benchmark.csv + eligible audit logs",
+                "counts": ds["counts"],
+                "removed_for_leakage": ds["removed_for_leakage"],
+                "holdout_size": ds["counts"]["holdout_size"],
+                "tolerance": self.tolerance,
+                "gate": gate_details,
+            }
+
+            joblib.dump(vectorizer, candidate_dir / "vectorizer.joblib")
+            joblib.dump(classifier, candidate_dir / "classifier.joblib")
+            joblib.dump(label_encoder, candidate_dir / "label_encoder.joblib")
+            (candidate_dir / "model_metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+            if not gate_passed:
+                reason = (
+                    f"quality gate failed (macro_f1={candidate_metrics['macro_f1']} vs "
+                    f"{active_metrics['macro_f1']}, benign_recall={candidate_metrics['benign_recall']} vs "
+                    f"{active_metrics['benign_recall']}, tolerance={self.tolerance})"
+                )
+                return {
+                    **meta,
+                    "version": previous_version,
+                    "promoted": False,
+                    "reason": reason,
+                    "logged_class_counts": ds["logged_class_counts"],
+                }
+
+            # Archive current serving files (copy, never move) before replacing.
+            archive_dir = self.versions_dir / previous_version
+            if not archive_dir.exists():
+                _copy_serving_bundle(self.artifacts_dir, archive_dir)
+
+            try:
+                _copy_serving_bundle(candidate_dir, self.artifacts_dir)
+                register_model(
+                    db,
+                    meta,
+                    artifact_path=_relative_artifact_path(candidate_dir),
+                    activate=True,
+                )
+            except Exception:
+                # Roll back serving files on any copy/registration error and do NOT reload.
+                _copy_serving_bundle(archive_dir, self.artifacts_dir)
+                raise
+
+            ml_classifier_service.reload()
+
+            logger.info(
+                "Continuous learning promoted candidate=%s (previous=%s macro_f1=%.4f benign_recall=%.4f)",
+                candidate_version,
+                previous_version,
+                candidate_metrics["macro_f1"],
+                candidate_metrics["benign_recall"],
+            )
+            return {
+                **meta,
+                "promoted": True,
+                "reason": "passed quality gate",
+                "logged_class_counts": ds["logged_class_counts"],
+            }
+        finally:
+            _cl_lock.release()
+
+    def rollback_to(self, db: Session, version: str) -> Dict[str, Any]:
+        """Restore serving artifacts from versions_dir/<version>, activate in DB, and reload."""
+        target_dir = self.versions_dir / version
+        if not target_dir.exists():
+            raise FileNotFoundError(f"Version folder not found for '{version}': {target_dir}")
+        _copy_serving_bundle(target_dir, self.artifacts_dir)
+        activate_version(db, version)
         ml_classifier_service.reload()
-
-        # 9. Record in DB
-        register_model(db, meta, artifact_path="app/ml/artifacts", activate=True)
-
-        logger.info(f"Continuous learning loop completed. Updated model accuracy: {acc:.4f}, F1: {f1:.4f}")
-        return meta
+        return {
+            "version": version,
+            "restored_from": _relative_artifact_path(target_dir),
+            "active": True,
+        }
 
 
 continuous_learning_service = ContinuousLearningService()
