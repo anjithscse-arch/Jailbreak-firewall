@@ -25,6 +25,7 @@ backend/app/ml/artifacts/*.joblib
 backend/app/ml/artifacts/*.json
 !backend/app/ml/artifacts/.gitkeep
 backend/app/ml/artifacts_versions/
+backend/app/ml/artifacts_candidates/
 backend/models/*.joblib
 !backend/models/.gitkeep
 
@@ -36,6 +37,7 @@ backend/reports/*.png
 !backend/reports/evaluation_report.json
 !backend/reports/v2_threshold_sweep.csv
 !backend/reports/layer2_report.json
+!backend/reports/module12_eval.json
 backend/uploads/*
 !backend/uploads/.gitkeep
 
