@@ -3,6 +3,7 @@
 from typing import List
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
 from app.models.user import User
@@ -53,7 +54,7 @@ async def get_categories(
 @router.post("/evaluate", response_model=ApiResponse[EvaluationResultResponse], summary="Run comparative evaluation")
 async def trigger_evaluation(req: EvaluateRequest = EvaluateRequest()):
     """Run empirical benchmark comparing Rule-Only, ML-Only, and Combined Two-Layer Firewall."""
-    result = metrics_service.run_evaluation()
+    result = await run_in_threadpool(metrics_service.run_evaluation)
     return ApiResponse(
         success=True,
         message="Evaluation benchmark completed successfully",

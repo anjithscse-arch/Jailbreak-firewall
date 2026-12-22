@@ -5,7 +5,6 @@ import {
   Shield,
   Key,
   Server,
-  Calendar,
   AlertTriangle,
   CheckCircle2,
 } from 'lucide-react';
@@ -37,10 +36,6 @@ export const SettingsPage: React.FC = () => {
           <p className="text-xs text-slate-400 mt-1">
             Tune detection thresholds, active upstream LLM adapters, and privacy audit policies.
           </p>
-        </div>
-        <div className="flex items-center gap-2 text-xs font-mono bg-blue-500/10 border border-blue-500/20 text-blue-300 px-3 py-1.5 rounded-lg">
-          <Calendar className="w-3.5 h-3.5 text-blue-400" />
-          <span>Presentation Date: Sept 11, 2026</span>
         </div>
       </div>
 

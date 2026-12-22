@@ -1,7 +1,13 @@
 """Tests for dataset validation/upload/delete and model listing routes."""
 
+import asyncio
 import io
+import re
 
+import pytest
+from fastapi import HTTPException, UploadFile
+
+import app.api.datasets as datasets_api
 from app.config import settings
 from app.core.enums import AttackCategory
 from app.models.model_metadata import ModelMetadata
@@ -114,3 +120,77 @@ def test_list_models_returns_list(client, db_session):
     finally:
         db_session.delete(record)
         db_session.commit()
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "../evil.csv",
+        "..\\evil.csv",
+        "sub/evil.csv",
+        "C:evil.csv",
+        "nested:name.csv",
+    ],
+)
+def test_upload_rejects_bad_filenames(client, auth_headers, bad_name):
+    uploads_dir = settings.BASE_DIR / "uploads"
+    before = set(uploads_dir.iterdir()) if uploads_dir.exists() else set()
+    res = client.post(
+        "/api/datasets/upload",
+        files={"file": (bad_name, io.BytesIO(b"text,label\nhi,BENIGN\n"), "text/csv")},
+        headers=auth_headers,
+    )
+    assert res.status_code == 400
+    after = set(uploads_dir.iterdir()) if uploads_dir.exists() else set()
+    assert after == before
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    ["", None, "../evil.csv", "..\\evil.csv", "sub/evil.csv", "C:evil.csv", "C:\\evil.csv", "nested:name.csv"],
+)
+def test_upload_rejects_raw_bad_and_missing_filenames(db_session, bad_name):
+    # Direct handler call covers values that httpx / python-multipart normalize on the wire (e.g. C:\ prefix, None).
+    upload = UploadFile(file=io.BytesIO(b"text,label\nhi,BENIGN\n"), filename=bad_name)
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(datasets_api.upload_dataset(file=upload, db=db_session, admin=None))
+    assert exc_info.value.status_code == 400
+
+
+def test_validate_uses_uuid4_temp_filename(client, monkeypatch):
+    seen_paths = []
+
+    def _spy_validate(path):
+        seen_paths.append(path)
+        assert path.exists()
+        return {
+            "is_valid": True,
+            "row_count": 1,
+            "missing_values": 0,
+            "duplicate_prompts": 0,
+            "invalid_labels": [],
+            "max_prompt_length": 2,
+            "excessive_length_count": 0,
+            "class_distribution": {"BENIGN": 1},
+        }
+
+    monkeypatch.setattr(datasets_api.dataset_service, "validate_csv", _spy_validate)
+
+    res = client.post(
+        "/api/datasets/validate",
+        files={"file": ("client_secret_name.csv", io.BytesIO(b"text,label\nhi,BENIGN\n"), "text/csv")},
+    )
+    assert res.status_code == 200
+    assert len(seen_paths) == 1
+    temp_path = seen_paths[0]
+    assert temp_path.parent.resolve() == (settings.BASE_DIR / "uploads").resolve()
+    assert re.fullmatch(r"temp_[0-9a-f]{32}\.csv", temp_path.name)
+    assert "client_secret_name" not in temp_path.name
+    assert not temp_path.exists()
+
+
+def test_validate_rejects_missing_filename():
+    upload = UploadFile(file=io.BytesIO(b"text,label\nhi,BENIGN\n"), filename=None)
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(datasets_api.validate_dataset(file=upload))
+    assert exc_info.value.status_code == 400

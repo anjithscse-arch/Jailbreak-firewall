@@ -469,6 +469,92 @@ def test_api_learn_and_rollback_endpoints_auth_and_busy(client, auth_headers, mo
     assert r_rb.status_code == 404
 
 
+def test_rollback_to_rejects_invalid_versions_and_parent_escape(tmp_path, monkeypatch):
+    data_dir, art_dir, ver_dir, eng, LocalSession = _make_env(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    before = _snapshot_bundle(art_dir)
+    reloaded = []
+    monkeypatch.setattr(cl_mod.ml_classifier_service, "reload", lambda: reloaded.append(True))
+
+    try:
+        with LocalSession() as db:
+            svc = ContinuousLearningService(data_dir=data_dir, artifacts_dir=art_dir, versions_dir=ver_dir)
+            for bad_version in [
+                "..",
+                ".",
+                "../outside",
+                "sub/v1",
+                "sub\\v1",
+                "-leading",
+                ".hidden",
+                "bad!name",
+                "",
+                "base-v1\n",
+            ]:
+                with pytest.raises(ValueError):
+                    svc.rollback_to(db, bad_version)
+
+            real_resolve = Path.resolve
+
+            def _fake_resolve(self, strict=False):
+                if self == ver_dir / "escaped":
+                    return real_resolve(outside, strict=strict)
+                return real_resolve(self, strict=strict)
+
+            monkeypatch.setattr(Path, "resolve", _fake_resolve)
+            with pytest.raises(ValueError):
+                svc.rollback_to(db, "escaped")
+
+            assert _snapshot_bundle(art_dir) == before
+            assert reloaded == []
+            assert get_active(db).version == "base-v1"
+    finally:
+        eng.dispose()
+
+
+@pytest.mark.parametrize(
+    "encoded_version",
+    [
+        "%2E%2E",
+        "%2E",
+        "-leading",
+        ".hidden",
+        "bad!version",
+        "..%5Coutside",
+    ],
+)
+def test_api_rollback_rejects_invalid_versions_with_400(client, auth_headers, monkeypatch, encoded_version):
+    called = []
+
+    def _should_not_run(db, version):
+        called.append(version)
+        raise AssertionError("rollback_to should not be called for invalid version")
+
+    monkeypatch.setattr(models_api.continuous_learning_service, "rollback_to", _should_not_run)
+    res = client.post(f"/api/models/rollback/{encoded_version}", headers=auth_headers)
+    assert res.status_code == 400
+    assert called == []
+
+
+def test_api_rollback_maps_value_error_to_400_and_allows_valid_version(client, auth_headers, monkeypatch):
+    def _escape(db, version):
+        raise ValueError(f"Invalid model version path for '{version}'.")
+
+    monkeypatch.setattr(models_api.continuous_learning_service, "rollback_to", _escape)
+    r_bad = client.post("/api/models/rollback/escaped-v1", headers=auth_headers)
+    assert r_bad.status_code == 400
+
+    monkeypatch.setattr(
+        models_api.continuous_learning_service,
+        "rollback_to",
+        lambda db, version: {"version": version, "restored_from": f"app/ml/artifacts_versions/{version}", "active": True},
+    )
+    r_ok = client.post("/api/models/rollback/adaptive-v1.0_2", headers=auth_headers)
+    assert r_ok.status_code == 200
+    assert r_ok.json()["data"]["version"] == "adaptive-v1.0_2"
+
+
 def test_frozen_baseline_floor_created_once_enforced_and_skipped_on_dry_run(tmp_path, monkeypatch):
     data_dir, art_dir, ver_dir, eng, LocalSession = _make_env(tmp_path)
     baseline_path = ver_dir / "BASELINE.json"

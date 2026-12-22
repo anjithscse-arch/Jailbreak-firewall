@@ -83,6 +83,7 @@ async def retrain_active_model(
 from app.services.continuous_learning_service import (
     ContinuousLearningBusy,
     continuous_learning_service,
+    validate_version_name,
 )
 
 @router.post("/learn-new-attacks", summary="Continuous Learning Loop: Retrain model on newly logged attacks")
@@ -114,7 +115,10 @@ async def rollback_model_version(
 ):
     """Restore serving artifacts from an archived version, activate in registry, and reload."""
     try:
+        validate_version_name(version)
         result = await run_in_threadpool(continuous_learning_service.rollback_to, db, version)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (FileNotFoundError, LookupError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ApiResponse(

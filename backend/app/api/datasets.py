@@ -1,6 +1,7 @@
 """Datasets management API router."""
 
 import shutil
+import uuid
 from pathlib import Path
 from typing import List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
@@ -41,12 +42,21 @@ async def upload_dataset(
     admin: User = Depends(get_admin_user),
 ):
     """Upload a candidate prompt dataset in CSV format."""
-    if not file.filename.endswith(".csv"):
+    filename = file.filename
+    if (
+        not filename
+        or "/" in filename
+        or "\\" in filename
+        or ":" in filename
+        or filename != Path(filename).name
+    ):
+        raise HTTPException(status_code=400, detail="Invalid filename.")
+    if not filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are supported.")
 
     uploads_dir = settings.BASE_DIR / "uploads"
     uploads_dir.mkdir(parents=True, exist_ok=True)
-    target_path = uploads_dir / file.filename
+    target_path = uploads_dir / filename
 
     with open(target_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
@@ -57,8 +67,8 @@ async def upload_dataset(
 
     record = dataset_service.register_dataset(
         db=db,
-        name=Path(file.filename).stem,
-        filename=file.filename,
+        name=Path(filename).stem,
+        filename=filename,
         row_count=val_report["row_count"],
         distribution=val_report["class_distribution"],
         status=status_str,
@@ -78,12 +88,12 @@ async def upload_dataset(
 @router.post("/validate", summary="Validate local or uploaded CSV dataset")
 async def validate_dataset(file: UploadFile = File(...)):
     """Dry-run validation of a dataset file without persisting."""
-    if not file.filename.endswith(".csv"):
+    if not file.filename or not file.filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="File must be a CSV.")
 
     uploads_dir = settings.BASE_DIR / "uploads"
     uploads_dir.mkdir(parents=True, exist_ok=True)
-    temp_path = uploads_dir / f"temp_{file.filename}"
+    temp_path = uploads_dir / f"temp_{uuid.uuid4().hex}.csv"
 
     with open(temp_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)

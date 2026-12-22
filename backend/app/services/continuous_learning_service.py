@@ -7,6 +7,7 @@ import logging
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -36,7 +37,14 @@ SERVING_FILES = (
     "model_metadata.json",
 )
 VALID_ATTACK_CATEGORIES = {c.value for c in AttackCategory if c != AttackCategory.BENIGN}
+VERSION_NAME_PATTERN = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 _cl_lock = threading.Lock()
+
+
+def validate_version_name(version: str) -> None:
+    """Validate model version identifier against the allowed safe pattern."""
+    if not isinstance(version, str) or not VERSION_NAME_PATTERN.match(version):
+        raise ValueError(f"Invalid model version identifier: '{version}'.")
 
 
 class ContinuousLearningBusy(Exception):
@@ -594,7 +602,11 @@ class ContinuousLearningService:
 
     def rollback_to(self, db: Session, version: str) -> Dict[str, Any]:
         """Restore serving artifacts from versions_dir/<version>, activate in DB, and reload."""
-        target_dir = self.versions_dir / version
+        validate_version_name(version)
+        resolved_versions_dir = self.versions_dir.resolve()
+        target_dir = (self.versions_dir / version).resolve()
+        if target_dir.parent != resolved_versions_dir:
+            raise ValueError(f"Invalid model version path for '{version}'.")
         if not target_dir.exists():
             raise FileNotFoundError(f"Version folder not found for '{version}': {target_dir}")
         _copy_serving_bundle(target_dir, self.artifacts_dir)
