@@ -56,6 +56,7 @@ async def get_components_health(db: Session = Depends(get_db)):
     # 3. ML model check
     ml_meta = ml_classifier_service.get_metadata()
     ml_status = "ok" if ml_meta else "not_loaded"
+    bin_status = ml_classifier_service.get_binary_status()
 
     # 4. LLM provider check
     llm_status = f"configured ({settings.LLM_PROVIDER})"
@@ -81,6 +82,11 @@ async def get_components_health(db: Session = Depends(get_db)):
                 "status": ml_status,
                 "model_version": ml_meta.get("version", "unknown"),
                 "accuracy": ml_meta.get("accuracy"),
+                "binary_backend": bin_status["active_backend"],
+                "configured_binary_backend": bin_status["configured_backend"],
+                "binary_model_variant": bin_status["active_variant"],
+                "transformer_fallback_active": bin_status["fallback_active"],
+                "transformer_fallback_reason": bin_status["fallback_reason"],
             },
             "llm_gateway": {
                 "status": "ready",

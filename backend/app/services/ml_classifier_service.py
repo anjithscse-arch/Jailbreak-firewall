@@ -14,11 +14,14 @@ class MLClassifierService:
     def reload(self):
         """Reload serialized model weights."""
         ml_predictor.load_artifacts(force_reload=True)
-        ml_predictor.load_binary_artifacts(force_reload=True)
 
     def get_metadata(self) -> Dict[str, Any]:
         """Return active model version and evaluation metrics."""
         return ml_predictor.metadata
+
+    def get_binary_status(self) -> Dict[str, Any]:
+        """Return configured and active binary Layer 2 backend status."""
+        return ml_predictor.get_binary_status()
 
 
 ml_classifier_service = MLClassifierService()

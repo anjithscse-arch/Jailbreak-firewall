@@ -86,9 +86,19 @@ class FirewallService:
         # Step 4: Unified Hybrid Decision Function
         p_attack = compute_p_attack(ml_result)
         obfuscation_count = len(prep_result.get("obfuscation_indicators", []))
+        effective_block = (
+            self._block_threshold
+            if self._block_threshold is not None
+            else float(ml_result.get("effective_block_threshold", settings.DEFAULT_ML_THRESHOLD))
+        )
+        effective_review = (
+            self._review_threshold
+            if self._review_threshold is not None
+            else float(ml_result.get("effective_review_threshold", settings.REVIEW_THRESHOLD))
+        )
         thresholds = DecisionThresholds(
-            block_threshold=self.block_threshold,
-            review_threshold=self.review_threshold,
+            block_threshold=effective_block,
+            review_threshold=effective_review,
             secure_mode=self.secure_mode,
         )
 

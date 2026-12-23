@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     SECURE_MODE: bool = False
     BINARY_MODEL_VARIANT: str = "variant_b"
 
+    # Binary Layer 2 backend switch ("tfidf" default | "transformer")
+    BINARY_MODEL_BACKEND: str = "tfidf"
+    TRANSFORMER_MODEL_DIR: str = "app/ml/artifacts_candidates/roberta_real"
+    TRANSFORMER_BLOCK_THRESHOLD: float = 0.6607
+    TRANSFORMER_REVIEW_THRESHOLD: float = 0.50
+
     # Session-level multi-turn risk memory (see app/services/session_risk.py)
     SESSION_ENABLED: bool = True
     SESSION_WINDOW_TURNS: int = 6      # current turn + up to 5 earlier turns
@@ -106,6 +112,11 @@ class Settings(BaseSettings):
         binary_path = self.APP_DIR / "ml" / "artifacts_binary"
         binary_path.mkdir(parents=True, exist_ok=True)
         return binary_path
+
+    @property
+    def RESOLVED_TRANSFORMER_MODEL_DIR(self) -> Path:
+        model_path = Path(self.TRANSFORMER_MODEL_DIR)
+        return model_path if model_path.is_absolute() else (self.BASE_DIR / model_path)
 
     @property
     def REPORTS_DIR(self) -> Path:
