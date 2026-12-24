@@ -16,6 +16,14 @@ backend_dir = Path(__file__).resolve().parent.parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
+# Isolate tests from developer/local values in the repo-root .env file.
+import app.config as _app_config
+
+_clean_settings = _app_config.Settings(_env_file=None)
+_app_config.settings.__dict__.update(_clean_settings.__dict__)
+_app_config.settings.__pydantic_fields_set__.clear()
+_app_config.settings.__pydantic_fields_set__.update(_clean_settings.__pydantic_fields_set__)
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
