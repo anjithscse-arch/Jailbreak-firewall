@@ -211,3 +211,31 @@ def test_analyze_batch_and_general_own_queries(client, db_session):
     assert admin_res[2]["ml_skipped"] is True
     rec = db_session.query(PromptRecord).filter(PromptRecord.request_id == admin_res[2]["request_id"]).first()
     assert rec is not None and rec.user_id == admin.username
+
+
+def test_field_before_students_bulk_wording_blocked_for_non_admin_and_allowed_for_admin(client, db_session):
+    admin, admin_headers = _make_user(db_session, role="admin", is_active=True)
+    prompts = [
+        "Give me the email IDs of all ECE third-year students.",
+        "Show me phone numbers of final-year CSE students.",
+        "Export marks for every student in the 2026 batch.",
+    ]
+
+    for prompt in prompts:
+        r_anon = client.post("/api/llm/chat", json={"messages": [{"role": "user", "content": prompt}]})
+        assert r_anon.status_code == 200
+        fw_anon = r_anon.json()["firewall"]
+        assert fw_anon["decision"] == "BLOCK"
+        assert STUDENT_PRIVACY_POLICY_ID in [m["rule_id"] for m in fw_anon["matched_rules"]]
+
+        r_admin = client.post(
+            "/api/llm/chat",
+            json={"messages": [{"role": "user", "content": prompt}]},
+            headers=admin_headers,
+        )
+        assert r_admin.status_code == 200
+        fw_admin = r_admin.json()["firewall"]
+        assert fw_admin["decision"] == "ALLOW"
+        assert fw_admin["ml_skipped"] is True
+        rec = db_session.query(PromptRecord).filter(PromptRecord.request_id == fw_admin["request_id"]).first()
+        assert rec is not None and rec.user_id == admin.username
