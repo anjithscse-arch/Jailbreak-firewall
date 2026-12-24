@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # Set BINARY_MODEL_VARIANT="v2" (with DEFAULT_ML_THRESHOLD=0.60) to select the v2 real-only model.
     DEFAULT_ML_THRESHOLD: float = 0.70
     RULE_BLOCK_THRESHOLD: float = 0.80
-    REVIEW_THRESHOLD: float = 0.50
+    REVIEW_THRESHOLD: float = 0.60
     SECURE_MODE: bool = False
     BINARY_MODEL_VARIANT: str = "variant_b"
 
@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     SESSION_ENABLED: bool = True
     SESSION_WINDOW_TURNS: int = 6      # current turn + up to 5 earlier turns
     SESSION_DECAY: float = 0.6         # weight multiplier per turn of age
-    SESSION_NOISE_FLOOR: float = 0.50  # Layer 2 scores ordinary benign prompts around 0.35 (up to ~0.53), so only review-level turns may accumulate
+    SESSION_NOISE_FLOOR: float = 0.60  # matches REVIEW_THRESHOLD so ordinary greetings (~0.54-0.55) neither trigger review nor accumulate
 
     # LLM Gateway
     LLM_PROVIDER: str = "mock"  # mock | ollama | openai | rest

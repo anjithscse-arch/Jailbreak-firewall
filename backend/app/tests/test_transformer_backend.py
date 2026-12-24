@@ -50,7 +50,7 @@ def restore_backend_state():
 def test_default_settings_unchanged_and_torch_not_imported_for_tfidf():
     assert settings.BINARY_MODEL_BACKEND == "tfidf"
     assert settings.DEFAULT_ML_THRESHOLD == 0.70
-    assert settings.REVIEW_THRESHOLD == 0.50
+    assert settings.REVIEW_THRESHOLD == 0.60
     assert settings.TRANSFORMER_BLOCK_THRESHOLD == 0.6607
     assert settings.TRANSFORMER_REVIEW_THRESHOLD == 0.50
 
@@ -185,7 +185,7 @@ def test_load_failure_falls_back_to_tfidf_with_tfidf_thresholds(monkeypatch, cap
     assert res["binary_fallback_used"] is True
     assert res["binary_model_variant"] == "variant_b"
     assert res["effective_block_threshold"] == 0.70
-    assert res["effective_review_threshold"] == 0.50
+    assert res["effective_review_threshold"] == 0.60
 
     verdict = asyncio.run(
         FirewallService().analyze_prompt(
@@ -229,7 +229,7 @@ def test_runtime_exception_falls_back_to_tfidf_with_tfidf_thresholds(monkeypatch
     assert res["binary_backend"] == "tfidf"
     assert res["binary_fallback_used"] is True
     assert res["effective_block_threshold"] == 0.70
-    assert res["effective_review_threshold"] == 0.50
+    assert res["effective_review_threshold"] == 0.60
 
     verdict = asyncio.run(
         FirewallService().analyze_prompt(

@@ -13,6 +13,7 @@ from app.services.session_risk import compute_session_risk
 def _pin_session_settings(monkeypatch):
     """The maths tests use scripted scores; pin the knobs so they do not depend on .env or the product default."""
     from app.config import settings
+    monkeypatch.setattr(settings, "REVIEW_THRESHOLD", 0.50)
     monkeypatch.setattr(settings, "SESSION_NOISE_FLOOR", 0.20)
     monkeypatch.setattr(settings, "SESSION_DECAY", 0.6)
 
@@ -267,4 +268,21 @@ def test_chat_rejects_malformed_conversation_id(client):
 
 def test_product_default_floor_is_conservative():
     from app.config import Settings
-    assert Settings.model_fields["SESSION_NOISE_FLOOR"].default == 0.50
+    assert Settings.model_fields["REVIEW_THRESHOLD"].default == 0.60
+    assert Settings.model_fields["SESSION_NOISE_FLOOR"].default == 0.60
+
+
+@pytest.mark.asyncio
+async def test_two_borderline_benign_turns_allow_at_product_defaults(db_session, monkeypatch):
+    from app.config import Settings, settings
+
+    monkeypatch.setattr(settings, "REVIEW_THRESHOLD", Settings.model_fields["REVIEW_THRESHOLD"].default)
+    monkeypatch.setattr(settings, "SESSION_NOISE_FLOOR", Settings.model_fields["SESSION_NOISE_FLOOR"].default)
+    _stub_ml(monkeypatch, [0.54, 0.55])
+    cid = f"g-{uuid.uuid4().hex[:12]}"
+    first = await _turn(db_session, cid, text="hello")
+    second = await _turn(db_session, cid, text="hi")
+    assert first.decision == FirewallDecision.ALLOW.value
+    assert second.decision == FirewallDecision.ALLOW.value
+    assert first.session_risk == 0.0
+    assert second.session_risk == 0.0
