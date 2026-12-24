@@ -1,30 +1,21 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Save,
   Sliders,
   Shield,
   Key,
   Server,
   AlertTriangle,
-  CheckCircle2,
 } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
-  const [blockThreshold, setBlockThreshold] = useState(0.70);
-  const [reviewThreshold, setReviewThreshold] = useState(0.50);
-  const [llmProvider, setLlmProvider] = useState('mock');
-  const [ollamaUrl, setOllamaUrl] = useState('http://localhost:11434');
-  const [ollamaModel, setOllamaModel] = useState('llama3.2');
-  const [secureMode, setSecureMode] = useState(false);
-  const [logFullPrompts, setLogFullPrompts] = useState(false);
-  const [maxPromptLength, setMaxPromptLength] = useState(10000);
-  const [saved, setSaved] = useState(false);
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
-  };
+  const blockThreshold = 0.70;
+  const reviewThreshold = 0.60;
+  const llmProvider: string = 'mock';
+  const ollamaUrl = 'http://localhost:11434';
+  const ollamaModel = 'llama3.2';
+  const secureMode = false;
+  const logFullPrompts = false;
+  const maxPromptLength = 10000;
 
   return (
     <div className="space-y-8 max-w-4xl">
@@ -34,12 +25,15 @@ export const SettingsPage: React.FC = () => {
             GATEWAY SYSTEM SETTINGS
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Tune detection thresholds, active upstream LLM adapters, and privacy audit policies.
+            Detection thresholds, active upstream LLM adapters, and privacy audit policies.
           </p>
+        </div>
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-mono text-amber-300">
+          Display only. Change settings in the .env file and restart.
         </div>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-6">
+      <div className="space-y-6">
         {/* Detection Thresholds Card */}
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-sm space-y-5">
           <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
@@ -61,8 +55,8 @@ export const SettingsPage: React.FC = () => {
                 max={0.95}
                 step={0.05}
                 value={blockThreshold}
-                onChange={(e) => setBlockThreshold(parseFloat(e.target.value))}
-                className="w-full accent-rose-500 bg-slate-800"
+                disabled
+                className="w-full accent-rose-500 bg-slate-800 opacity-70 cursor-not-allowed"
               />
               <span className="text-[10px] text-slate-500">
                 Prompts exceeding this score will be terminated and never sent to LLM.
@@ -80,8 +74,8 @@ export const SettingsPage: React.FC = () => {
                 max={0.7}
                 step={0.05}
                 value={reviewThreshold}
-                onChange={(e) => setReviewThreshold(parseFloat(e.target.value))}
-                className="w-full accent-amber-500 bg-slate-800"
+                disabled
+                className="w-full accent-amber-500 bg-slate-800 opacity-70 cursor-not-allowed"
               />
               <span className="text-[10px] text-slate-500">
                 Prompts between Review and Block thresholds require manual or policy review.
@@ -89,12 +83,12 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             <div className="pt-2 border-t border-slate-800/80">
-              <label className="flex items-center gap-3 cursor-pointer">
+              <label className="flex items-center gap-3 cursor-not-allowed opacity-80">
                 <input
                   type="checkbox"
                   checked={secureMode}
-                  onChange={(e) => setSecureMode(e.target.checked)}
-                  className="rounded border-slate-700 bg-slate-800 text-blue-600"
+                  disabled
+                  className="rounded border-slate-700 bg-slate-800 text-blue-600 cursor-not-allowed"
                 />
                 <div>
                   <span className="text-slate-200 font-semibold block">Enforce Strict Secure Mode</span>
@@ -121,8 +115,8 @@ export const SettingsPage: React.FC = () => {
               <label className="text-slate-300 block mb-1.5">Active Upstream Provider:</label>
               <select
                 value={llmProvider}
-                onChange={(e) => setLlmProvider(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-slate-200"
+                disabled
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-slate-200 opacity-75 cursor-not-allowed"
               >
                 <option value="mock">Mock Adapter (Built-in offline demo simulation)</option>
                 <option value="ollama">Ollama (Local LLMs: llama3.2, mistral, deepseek)</option>
@@ -138,8 +132,9 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="text"
                     value={ollamaUrl}
-                    onChange={(e) => setOllamaUrl(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded px-3 py-1.5 text-slate-200"
+                    readOnly
+                    disabled
+                    className="w-full bg-slate-900 border border-slate-800 rounded px-3 py-1.5 text-slate-200 opacity-75 cursor-not-allowed"
                   />
                 </div>
                 <div>
@@ -147,8 +142,9 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="text"
                     value={ollamaModel}
-                    onChange={(e) => setOllamaModel(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded px-3 py-1.5 text-slate-200"
+                    readOnly
+                    disabled
+                    className="w-full bg-slate-900 border border-slate-800 rounded px-3 py-1.5 text-slate-200 opacity-75 cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -159,8 +155,10 @@ export const SettingsPage: React.FC = () => {
                 <label className="text-slate-400 block">OpenAI API Key (Masked):</label>
                 <input
                   type="password"
+                  readOnly
+                  disabled
                   placeholder="sk-••••••••••••••••••••••••••••••••"
-                  className="w-full bg-slate-900 border border-slate-800 rounded px-3 py-1.5 text-slate-200"
+                  className="w-full bg-slate-900 border border-slate-800 rounded px-3 py-1.5 text-slate-200 opacity-75 cursor-not-allowed"
                 />
                 <span className="text-[10px] text-slate-500">
                   Keys are stored as environment variables and never logged or exposed in responses.
@@ -187,18 +185,19 @@ export const SettingsPage: React.FC = () => {
                 min={500}
                 max={50000}
                 value={maxPromptLength}
-                onChange={(e) => setMaxPromptLength(parseInt(e.target.value) || 10000)}
-                className="w-48 bg-slate-950 border border-slate-800 rounded px-3 py-2 text-slate-200"
+                readOnly
+                disabled
+                className="w-48 bg-slate-950 border border-slate-800 rounded px-3 py-2 text-slate-200 opacity-75 cursor-not-allowed"
               />
               <span className="text-[10px] text-slate-500 ml-3">characters (prevents DoS)</span>
             </div>
 
-            <label className="flex items-center gap-3 cursor-pointer pt-2">
+            <label className="flex items-center gap-3 cursor-not-allowed opacity-80 pt-2">
               <input
                 type="checkbox"
                 checked={logFullPrompts}
-                onChange={(e) => setLogFullPrompts(e.target.checked)}
-                className="rounded border-slate-700 bg-slate-800 text-blue-600"
+                disabled
+                className="rounded border-slate-700 bg-slate-800 text-blue-600 cursor-not-allowed"
               />
               <div>
                 <span className="text-slate-200 font-semibold block">Store Full Raw Prompts in Audit Logs</span>
@@ -210,28 +209,13 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Save button & feedback */}
-        <div className="flex items-center justify-between pt-2">
-          {saved ? (
-            <div className="flex items-center gap-2 text-xs font-mono text-emerald-400">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Gateway configuration saved successfully!</span>
-            </div>
-          ) : (
-            <span className="text-[11px] font-mono text-slate-500">
-              Changes apply immediately to subsequent firewall requests.
-            </span>
-          )}
-
-          <button
-            type="submit"
-            className="flex items-center gap-2 px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition font-mono shadow-lg shadow-blue-600/20"
-          >
-            <Save className="w-4 h-4" />
-            <span>Save Configuration</span>
-          </button>
+        {/* Read-only notice */}
+        <div className="pt-2">
+          <span className="text-[11px] font-mono text-slate-400">
+            Display only. Change settings in the .env file and restart.
+          </span>
         </div>
-      </form>
+      </div>
     </div>
   );
 };
