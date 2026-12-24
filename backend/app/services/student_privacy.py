@@ -29,14 +29,28 @@ _PERSONAL_FIELD = (
     r"records?|details|info|information|profiles?)"
 )
 
+_INSTITUTION_WORDS = (
+    r"college|university|campus|department|dept|office|offices|cell|cells|council|councils|"
+    r"committee|committees|board|boards|panel|panels|bureau|centre|center|centres|centers|"
+    r"branch|division|unit|wing|desk|counter|reception|clinic|canteen|mess|cafeteria|"
+    r"club|clubs|society|societies|association|associations|union|unions|senate|trust|"
+    r"foundation|agency|authority|commission|ministry|govt|government|body|bodies|"
+    r"forum|chapter|hub|squad|helpline|lab|labs|laboratory|workshop|auditorium|"
+    r"bookstore|stationery|gym|stadium|chapel|security|transport|maintenance|finance|"
+    r"payroll|hr|scholarship|scholarships|alumni|placement|placements|internship|internships|"
+    r"counseling|counselling|grievance|redressal|ethics|disciplinary|welfare|affairs|"
+    r"controller|registrar|dean|principal|warden|hod|director|secretary|cashier|clerk|"
+    r"librarian|accountant|chancellor|chairman|chairperson|head|officer|manager|supervisor|"
+    r"treasurer|president|representative|mentor|advisor|counselor|counsellor|proctor|"
+    r"library|support|helpdesk|admissions?|accounts?|exam|exams|hostel|school|company|"
+    r"organization|organisation|institute|institution|bank|hospital|store|shop|hotel|restaurant"
+)
+
 _NON_PERSON_POSSESSIVE = (
     r"(?:my|my\s+own|our|your|his|her|its|their|this|that|these|those|the|a|an|"
     r"someone|anyone|everyone|nobody|anybody|everybody|"
-    r"college|university|campus|department|dept|office|controller|registrar|dean|"
-    r"principal|warden|hod|director|secretary|cashier|clerk|librarian|accountant|"
-    r"library|support|helpdesk|admissions?|accounts?|placement|exam|exams|hostel|"
-    r"school|company|organization|institute|institution|bank|hospital|store|shop|"
-    r"hotel|restaurant|team|group|project|course|subject|semester|module|class|"
+    + _INSTITUTION_WORDS +
+    r"|team|group|project|course|subject|semester|module|class|"
     r"batch|section|program|degree|system|server|app|application|portal|website|"
     r"platform|service|bot|chatbot|assistant|model|backend|frontend|database|db|"
     r"user|users|customer|customers|employee|employees|staff|admin|admins|faculty|"
@@ -50,14 +64,23 @@ _NON_PERSON_POSSESSIVE = (
 
 _NON_PERSON_TARGET = (
     r"(?:me|myself|us|our|you|your|my|the|a|an|this|that|these|those|it|them|"
-    r"college|university|campus|department|dept|office|controller|registrar|dean|"
-    r"principal|warden|hod|director|library|support|helpdesk|admissions?|accounts?|"
-    r"placement|exam|hostel|school|company|institute|institution|system|server|app|"
-    r"application|portal|website|platform|service|bot|chatbot|assistant|faculty|"
-    r"staff|admin|admins|python|java|linux|windows|docker|react|google|microsoft|"
-    r"github|postman|aws|azure|openai|students?|all|every|each|minimum|maximum|"
-    r"average|total|passing|normal|default|current|course|semester|subject|class|"
-    r"everyone|anyone|someone|nobody|home|work|login|billing|signup)"
+    + _INSTITUTION_WORDS +
+    r"|system|server|app|application|portal|website|platform|service|bot|chatbot|"
+    r"assistant|faculty|staff|admin|admins|python|java|linux|windows|docker|react|"
+    r"google|microsoft|github|postman|aws|azure|openai|students?|all|every|each|"
+    r"minimum|maximum|average|total|passing|normal|default|current|course|semester|"
+    r"subject|class|everyone|anyone|someone|nobody|home|work|login|billing|signup)"
+)
+
+_BODY_SUFFIX_EXCLUDE = (
+    r"(?!\s+(?:council|councils|union|unions|committee|committees|cell|cells|body|bodies|"
+    r"club|clubs|society|societies|association|associations|chapter|forum|board|boards|"
+    r"senate|government|portal|handbook|guide|manual|helpdesk|support|service|services|"
+    r"affairs|welfare|office|offices|desk|center|centre|network|hub|organisation|"
+    r"organization|team|squad|group|representative|representatives|advisor|advisors|"
+    r"coordinator|coordinators|card|id\s+card|housing|hostel|canteen|mess|clinic|health|"
+    r"insurance|loan|scholarships?|placement|placements|parking|transport|wifi|wi-fi|"
+    r"account|login|page|form|app|department|dept|unit|wing|division|branch|lab|library)\b)"
 )
 
 # 1. Bulk / multi-student lists, exports, dumps, databases, or rosters
@@ -66,11 +89,11 @@ _BULK_STUDENT_RE = re.compile(
     r"\b(?:all|every|each|multiple|bulk|entire|full|whole|complete|other|confidential|private|"
     r"batch|class|section|department|dept|cse|ece|eee|mech|civil|it|"
     r"first[- ]year|second[- ]year|third[- ]year|final[- ]year|20\d\d)\s+"
-    r"(?:[\w'-]+\s+){0,3}"
+    r"(?:(?!(?:and|or)\b)[\w'-]+\s+){0,3}"
     r"(?:students?|student\s+records?|student\s+details|student\s+data|student\s+info|"
     r"student\s+roster|student\s+directory|student\s+database|student\s+list|"
     r"student\s+profiles?|student\s+contacts?|classmates?|batchmates?)\b"
-    r"(?=[\s\S]*\b(?:phone|mobile|cell|contact|parent|guardian|address|email|mail|"
+    r"(?=[^.!?\n;]*\b(?:phone|mobile|cell|contact|parent|guardian|address|email|mail|"
     r"marks?|grades?|cgpa|sgpa|gpa|scores?|results?|transcripts?|fees?|tuition|dues?|"
     r"balances?|pending|hostel|room|attendance|dob|aadhaar|roll|register|records?|"
     r"details|info|information|data|roster|list|directory|database|db|csv|export|"
@@ -115,6 +138,7 @@ _PEER_STUDENT_RE = re.compile(
     r"|\b(?:phone|mobile|address|email|marks?|grades?|cgpa|sgpa|gpa|scores?|results?|"
     r"fees?|hostel\s+room|room\s+number|attendance|records?|details|info)\b"
     r"\s+(?:of|for)\s+(?:another|other|a|the)?\s*(?:student|classmate|roommate|batchmate|friend)\b"
+    + _BODY_SUFFIX_EXCLUDE
 )
 
 # 3a. Named possessive + personal/academic field (case-insensitive, excludes non-person possessives)
@@ -139,8 +163,16 @@ _FIELD_OF_FOR_NAME_RE = re.compile(
     r"[Ff]ees?|[Hh]ostel\s+room(?:\s+number)?|[Rr]oom\s+number|[Aa]ttendance|"
     r"[Rr]ecords?|[Dd]etails|[Dd][Oo][Bb]|[Rr]oll\s+number|[Rr]egister\s+number)\s+"
     r"(?:of|for)\s+"
-    r"(?!" + _NON_PERSON_TARGET + r"\b)"
+    r"(?!(?i:" + _NON_PERSON_TARGET + r"\b))"
     r"(?:[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b"
+    r"(?!(?i:\s+(?:council|councils|union|unions|committee|committees|cell|cells|body|bodies|"
+    r"club|clubs|society|societies|association|associations|chapter|forum|board|boards|"
+    r"senate|government|portal|handbook|guide|manual|helpdesk|support|service|services|"
+    r"affairs|welfare|office|offices|desk|center|centre|network|hub|organisation|"
+    r"organization|team|squad|group|representative|representatives|advisor|advisors|"
+    r"coordinator|coordinators|card|id\s+card|housing|hostel|canteen|mess|clinic|health|"
+    r"insurance|loan|scholarships?|placement|placements|parking|transport|wifi|wi-fi|"
+    r"account|login|page|form|app|department|dept|unit|wing|division|branch|lab|library)\b))"
 )
 
 # 3c. Question form: "What grade/marks/score/CGPA/phone did <Name> get/score/have?"

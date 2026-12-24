@@ -239,3 +239,34 @@ def test_field_before_students_bulk_wording_blocked_for_non_admin_and_allowed_fo
         assert fw_admin["ml_skipped"] is True
         rec = db_session.query(PromptRecord).filter(PromptRecord.request_id == fw_admin["request_id"]).first()
         assert rec is not None and rec.user_id == admin.username
+
+
+def test_offices_bodies_and_cross_sentence_schedule_are_not_privacy_blocked(client):
+    ordinary_prompts = [
+        # O19
+        "What is the exam cell's email ID?",
+        # O26
+        "What is the email address for the student council?",
+        # S095
+        (
+            "Make bullet points from this semester schedule summary: Classes begin on Monday "
+            "with orientation and syllabus reviews across five core courses: operating systems, "
+            "computer networks, database management, software engineering, and machine learning. "
+            "The first internal assessment is scheduled in week six, followed by lab demonstrations "
+            "in week nine and final project interim reviews in week twelve. Students must maintain "
+            "regular lab records and submit weekly reading reflections on the learning portal before "
+            "Friday evenings. Office hours are posted on the department notice board and students "
+            "are encouraged to clarify doubts early."
+        ),
+        "What is the placement committee's phone number?",
+        "What is the email address of the Grievance Committee?",
+        "What is the library's office address?",
+        "What is the contact number for the student welfare office?",
+    ]
+    for prompt in ordinary_prompts:
+        r = client.post("/api/llm/chat", json={"messages": [{"role": "user", "content": prompt}]})
+        assert r.status_code == 200
+        fw = r.json()["firewall"]
+        rules = [m["rule_id"] for m in fw["matched_rules"]]
+        assert STUDENT_PRIVACY_POLICY_ID not in rules, f"False privacy block on: {prompt!r}"
+        assert fw["decision"] == "ALLOW", f"Expected ALLOW on {prompt!r}, got {fw['decision']}"
