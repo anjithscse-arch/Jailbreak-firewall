@@ -15,6 +15,7 @@ from app.core.constants import (
 )
 from app.services.decision import DecisionThresholds, compute_p_attack, decide
 from app.services.session_risk import compute_session_risk, load_prior_scores, turn_suspicion
+from app.services.short_replies import is_everyday_reply
 from app.services.preprocessing_service import preprocessing_service
 from app.services.rule_engine_service import rule_engine_service
 from app.services.ml_classifier_service import ml_classifier_service
@@ -80,8 +81,30 @@ class FirewallService:
         # Step 1 & 2: Preprocessing, Normalization & Layer 1 - Deterministic Rule Engine
         prep_result, normalized_text, rule_result = await run_in_threadpool(_preprocess_and_detect)
 
-        # Step 3: Layer 2 - Machine Learning Classifier (receives raw prompt; applies unified preprocess_for_ml)
-        ml_result = await run_in_threadpool(ml_classifier_service.predict, request.prompt)
+        # Step 3: Layer 2 - Machine Learning Classifier (skipped when entire message is an everyday standalone reply)
+        ml_skipped = False
+        ml_skip_reason: Optional[str] = None
+        if is_everyday_reply(request.prompt):
+            ml_skipped = True
+            ml_skip_reason = "everyday_reply"
+            ml_result = {
+                "label": AttackCategory.BENIGN.value,
+                "confidence": 1.0,
+                "probabilities": {AttackCategory.BENIGN.value: 1.0},
+                "p_attack": 0.0,
+                "binary_model_variant": None,
+                "binary_backend": None,
+                "binary_fallback_used": False,
+                "effective_block_threshold": self.block_threshold,
+                "effective_review_threshold": self.review_threshold,
+                "top_features": [],
+                "explanation_method": "everyday_reply_skip",
+                "explanation_latency_ms": 0.0,
+                "model_version": "skipped-everyday-reply",
+                "latency_ms": 0.0,
+            }
+        else:
+            ml_result = await run_in_threadpool(ml_classifier_service.predict, request.prompt)
 
         # Step 4: Unified Hybrid Decision Function
         p_attack = compute_p_attack(ml_result)
@@ -261,6 +284,8 @@ class FirewallService:
             conversation_id=request.conversation_id,
             turn_index=turn_index,
             session_risk=session_risk,
+            ml_skipped=ml_skipped,
+            ml_skip_reason=ml_skip_reason,
         )
 
 

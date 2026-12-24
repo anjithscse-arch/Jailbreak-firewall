@@ -90,9 +90,14 @@ class ExplanationService:
             )
 
         else:  # ALLOW
-            summary = "The prompt passed all Layer 1 and Layer 2 security inspections."
-            reasons.append("No high-risk prompt injection, jailbreak, or exfiltration indicators were identified.")
-            reasons.append(f"ML Classifier predicted benign intent with {int(confidence * 100)}% confidence.")
+            if ml_result.get("explanation_method") == "everyday_reply_skip":
+                summary = "The prompt matched the everyday standalone replies allowlist; Layer 1 rules and session risk checks passed."
+                reasons.append("No high-risk prompt injection, jailbreak, or exfiltration indicators were identified by Layer 1 rules.")
+                reasons.append("Layer 2 ML scoring was skipped for this standalone everyday reply.")
+            else:
+                summary = "The prompt passed all Layer 1 and Layer 2 security inspections."
+                reasons.append("No high-risk prompt injection, jailbreak, or exfiltration indicators were identified.")
+                reasons.append(f"ML Classifier predicted benign intent with {int(confidence * 100)}% confidence.")
             remediation = "No remediation needed. Prompt complies with security policy."
 
         return {

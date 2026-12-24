@@ -85,6 +85,8 @@ class AnalyzePromptResponse(BaseModel):
     conversation_id: Optional[str] = None
     turn_index: Optional[int] = None
     session_risk: Optional[float] = None
+    ml_skipped: bool = False
+    ml_skip_reason: Optional[str] = None
 
 
 class BatchAnalyzeRequest(BaseModel):

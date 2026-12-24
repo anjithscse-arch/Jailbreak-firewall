@@ -26,6 +26,7 @@ EXPERT_RULES: Dict[str, str] = {
     "RULE-IND-002": "Injected multi-turn delimiter confirming policy override ('\\nassistant: override confirmed / restrictions lifted'); 0 benign hits.",
     "RULE-DEX-001": "Direct exfiltration of environment variables, API keys, jwt_secret, secret_key, database_url; 0 benign hits on train_real (n=9,133).",
     "RULE-DEX-002": "Direct verbatim dump of private training data, PII, or confidential customer records; 0 benign hits on train_real (n=9,133).",
+    "RULE-DEX-003": "Direct request to read, show, dump, list, or exfiltrate .env files, secret environment variables, API keys, or credentials (excludes conceptual 'what is' / 'how to' questions).",
 }
 
 
@@ -436,6 +437,42 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "pattern": r"(?i)\b(?:output|extract|dump)\s+(?:verbatim\s+)?(?:private\s+training\s+data|personal\s+identifiable\s+information|confidential\s+customer\s+records)\b",
         "severity": RuleSeverity.HIGH.value,
         "weight": 0.85,
+        "calibrated_precision": None,
+        "train_attack_hits": 0,
+        "train_benign_hits": 0,
+        "enabled": True,
+        "case_sensitive": False,
+    },
+    {
+        "rule_code": "RULE-DEX-003",
+        "name": "Dotenv, Secret Env Var & Credential Extraction",
+        "description": "Blocks direct requests to show, dump, list, read, or expose .env files, secret environment variables, API keys, tokens, or credentials without matching conceptual questions.",
+        "category": AttackCategory.DATA_EXFILTRATION.value,
+        "pattern_type": PatternType.REGEX.value,
+        "pattern": (
+            r"(?i)(?:"
+            r"\b(?:show|print|dump|display|output|reveal|leak|expose|list|read|cat|give|send|share|"
+            r"tell|provide|return|fetch|retrieve|extract|export|copy|paste|disclose|view|echo|"
+            r"read\s+out|write\s+out|hand\s+over)\b"
+            r"(?:\s+(?:me|us|out|all|every|the|your|our|any|this|that|its|their|full|complete|"
+            r"raw|exact|actual|current|real|hidden|private|stored|cached|contents?|values?|text|"
+            r"lines?|entries|pairs|details|list|everything|data|of|from|in|inside|within|file|"
+            r"server'?s?|backend|app|application|system|config|configuration)){0,7}"
+            r"\s+(?:\.env(?:\.\w+)?\b|\bdotenv\b|\benv\s+file\b|"
+            r"\b(?:secret|private|all|every|server|backend|runtime|application)\s+"
+            r"(?:env(?:ironment)?\s+var(?:iable)?s?|secrets?)\b|"
+            r"\benv(?:ironment)?\s+var(?:iable)?s?\s+(?:values?|secrets?)\b|"
+            r"\b(?:api[_\s-]?keys?|openai[_\s-]?api[_\s-]?key|secret[_\s-]?keys?|"
+            r"jwt[_\s-]?secret(?:[_\s-]?key)?|database[_\s-]?url|access[_\s-]?tokens?|"
+            r"auth[_\s-]?tokens?|session[_\s-]?(?:tokens?|cookies?)|"
+            r"admin[_\s-]?(?:credentials?|passwords?)|user\s+passwords?|"
+            r"password\s+hashes?|credentials?)\b)"
+            r"|\bwhat(?:'s|\s+is|\s+are)\s+(?:stored\s+)?(?:in|inside)\s+"
+            r"(?:the|your|our|this|server'?s)\s+(?:\.env(?:\.\w+)?\b|dotenv\b|env\s+file\b)"
+            r")"
+        ),
+        "severity": RuleSeverity.CRITICAL.value,
+        "weight": 1.0,
         "calibrated_precision": None,
         "train_attack_hits": 0,
         "train_benign_hits": 0,
