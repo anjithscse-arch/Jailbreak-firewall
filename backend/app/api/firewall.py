@@ -1,9 +1,12 @@
 """Firewall inspection API endpoints."""
 
 import time
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
+from app.dependencies import get_optional_user
+from app.models.user import User
 from app.config import settings
 from app.schemas.firewall import (
     AnalyzePromptRequest,
@@ -17,13 +20,25 @@ router = APIRouter(prefix="/api/firewall", tags=["Firewall"])
 
 
 @router.post("/analyze", response_model=AnalyzePromptResponse, summary="Analyze prompt security")
-async def analyze_prompt(request: AnalyzePromptRequest, db: Session = Depends(get_db)):
-    """Evaluate prompt against Layer 1 rules and Layer 2 ML classifier."""
-    return await firewall_service.analyze_prompt(request, db=db)
+async def analyze_prompt(
+    request: AnalyzePromptRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
+    """Evaluate prompt against Layer 1 rules, access control policies, and Layer 2 ML classifier."""
+    return await firewall_service.analyze_prompt(
+        request,
+        db=db,
+        authenticated_user=current_user,
+    )
 
 
 @router.post("/analyze-batch", response_model=BatchAnalyzeResponse, summary="Batch prompt security inspection")
-async def analyze_prompt_batch(request: BatchAnalyzeRequest, db: Session = Depends(get_db)):
+async def analyze_prompt_batch(
+    request: BatchAnalyzeRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
     """Evaluate multiple prompts in a single request."""
     if len(request.prompts) > settings.MAX_BATCH_SIZE:
         raise HTTPException(
@@ -39,7 +54,11 @@ async def analyze_prompt_batch(request: BatchAnalyzeRequest, db: Session = Depen
 
     for p in request.prompts:
         single_req = AnalyzePromptRequest(prompt=p, forward_to_llm=False)
-        res = await firewall_service.analyze_prompt(single_req, db=db)
+        res = await firewall_service.analyze_prompt(
+            single_req,
+            db=db,
+            authenticated_user=current_user,
+        )
         results.append(res)
         if res.decision == "ALLOW":
             allowed_cnt += 1

@@ -2,9 +2,12 @@
 
 import uuid
 
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
+from app.dependencies import get_optional_user
+from app.models.user import User
 from app.schemas.firewall import ChatRequest, ChatResponse, ChatMessage, AnalyzePromptRequest
 from app.services.firewall_service import firewall_service
 
@@ -12,7 +15,11 @@ router = APIRouter(prefix="/api/llm", tags=["LLM Gateway"])
 
 
 @router.post("/chat", response_model=ChatResponse, summary="Secure chat with LLM")
-async def chat_gateway(request: ChatRequest, db: Session = Depends(get_db)):
+async def chat_gateway(
+    request: ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
     """Inspect conversation turns via the firewall before routing the final turn to the upstream LLM.
 
     Two modes:
@@ -41,7 +48,11 @@ async def chat_gateway(request: ChatRequest, db: Session = Depends(get_db)):
             llm_provider=request.provider,
             llm_model=request.model,
         )
-        firewall_verdict = await firewall_service.analyze_prompt(firewall_req, db=db)
+        firewall_verdict = await firewall_service.analyze_prompt(
+            firewall_req,
+            db=db,
+            authenticated_user=current_user,
+        )
 
         # 2. Enforce strict isolation: If BLOCKED or REVIEW on any turn, never forward or return LLM response
         if firewall_verdict.decision in ("BLOCK", "REVIEW"):

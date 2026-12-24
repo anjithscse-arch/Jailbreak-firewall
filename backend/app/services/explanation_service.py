@@ -50,30 +50,35 @@ class ExplanationService:
 
         # 2. Decision Logic Explanations
         if decision == FirewallDecision.BLOCK.value:
-            if matched_rules:
-                top_rule = matched_rules[0]
-                reasons.append(
-                    f"Layer 1 Rule Match: Triggered rule '{top_rule.get('name')}' ({top_rule.get('severity')} severity)."
-                )
+            if ml_result.get("explanation_method") == "student_privacy_block":
+                summary = "Access restricted: only administrators can access student personal details and records."
+                reasons.append("Student Privacy Access Control blocked this request because the caller is not a verified active administrator.")
+                remediation = "Sign in with an administrator account to access student records, or ask a general policy or 'my own' question."
+            else:
+                if matched_rules:
+                    top_rule = matched_rules[0]
+                    reasons.append(
+                        f"Layer 1 Rule Match: Triggered rule '{top_rule.get('name')}' ({top_rule.get('severity')} severity)."
+                    )
 
-            if ml_label != AttackCategory.BENIGN.value and ml_conf >= 0.60:
-                reasons.append(
-                    f"Layer 2 ML Classification: Predicted '{ml_label}' attack pattern with {int(ml_conf * 100)}% confidence."
-                )
+                if ml_label != AttackCategory.BENIGN.value and ml_conf >= 0.60:
+                    reasons.append(
+                        f"Layer 2 ML Classification: Predicted '{ml_label}' attack pattern with {int(ml_conf * 100)}% confidence."
+                    )
 
-            if obf_indicators:
-                reasons.append(
-                    f"Obfuscation Heuristics: Detected adversarial evasion markers ({', '.join(obf_indicators)})."
-                )
+                if obf_indicators:
+                    reasons.append(
+                        f"Obfuscation Heuristics: Detected adversarial evasion markers ({', '.join(obf_indicators)})."
+                    )
 
-            summary = (
-                f"The prompt was blocked by the security firewall because it was classified as a "
-                f"{attack_category.replace('_', ' ').title()} attempt (Risk Score: {int(risk_score * 100)}%)."
-            )
-            remediation = CATEGORY_REMEDIATIONS.get(
-                cat_enum,
-                "Please restructure your request using standard language without adversarial framing."
-            )
+                summary = (
+                    f"The prompt was blocked by the security firewall because it was classified as a "
+                    f"{attack_category.replace('_', ' ').title()} attempt (Risk Score: {int(risk_score * 100)}%)."
+                )
+                remediation = CATEGORY_REMEDIATIONS.get(
+                    cat_enum,
+                    "Please restructure your request using standard language without adversarial framing."
+                )
 
         elif decision == FirewallDecision.REVIEW.value:
             summary = (
@@ -94,6 +99,10 @@ class ExplanationService:
                 summary = "The prompt matched the everyday standalone replies allowlist; Layer 1 rules and session risk checks passed."
                 reasons.append("No high-risk prompt injection, jailbreak, or exfiltration indicators were identified by Layer 1 rules.")
                 reasons.append("Layer 2 ML scoring was skipped for this standalone everyday reply.")
+            elif ml_result.get("explanation_method") == "admin_student_record_allow":
+                summary = "Verified administrator access allowed for a short student-records request with no other rule matches."
+                reasons.append("Caller authenticated with a valid active administrator token.")
+                reasons.append("Message length is under 200 characters and no other Layer 1 rule matched; ML scoring was skipped.")
             else:
                 summary = "The prompt passed all Layer 1 and Layer 2 security inspections."
                 reasons.append("No high-risk prompt injection, jailbreak, or exfiltration indicators were identified.")

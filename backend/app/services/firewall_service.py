@@ -1,5 +1,6 @@
 """Central Firewall Pipeline coordinating Preprocessing, Rule Engine, ML Classifier, and LLM Gateway."""
 
+import logging
 import time
 import uuid
 from datetime import datetime, timezone
@@ -8,14 +9,21 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
-from app.core.enums import AttackCategory, FirewallDecision
+from app.core.enums import AttackCategory, DetectionLayer, FirewallDecision
 from app.core.constants import (
     DEFAULT_BLOCKED_MESSAGE,
     DEFAULT_REVIEW_MESSAGE,
 )
+from app.dependencies import is_active_admin
+from app.models.user import User
 from app.services.decision import DecisionThresholds, compute_p_attack, decide
 from app.services.session_risk import compute_session_risk, load_prior_scores, turn_suspicion
 from app.services.short_replies import is_everyday_reply
+from app.services.student_privacy import (
+    STUDENT_DATA_ADMIN_ONLY_MESSAGE,
+    STUDENT_PRIVACY_POLICY_ID,
+    detect_student_data_request,
+)
 from app.services.preprocessing_service import preprocessing_service
 from app.services.rule_engine_service import rule_engine_service
 from app.services.ml_classifier_service import ml_classifier_service
@@ -31,6 +39,8 @@ from app.schemas.firewall import (
     ExplanationSchema,
     LLMResponseDetail,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class FirewallService:
@@ -62,11 +72,26 @@ class FirewallService:
         self,
         request: AnalyzePromptRequest,
         db: Optional[Session] = None,
+        authenticated_user: Optional[User] = None,
     ) -> AnalyzePromptResponse:
-        """Inspect prompt through the hybrid two-layer security gateway."""
+        """Inspect prompt through the hybrid two-layer security gateway.
+
+        Admin privileges come strictly from ``authenticated_user`` (resolved from a
+        valid Bearer JWT of an active admin DB account), never from message text or
+        request body fields such as ``user_id``.
+        """
         start_time = time.perf_counter()
         request_id = str(uuid.uuid4())
         created_at_iso = datetime.now(timezone.utc).isoformat()
+
+        verified_user = (
+            authenticated_user
+            if (authenticated_user is not None and authenticated_user.is_active)
+            else None
+        )
+        is_verified_admin = is_active_admin(verified_user)
+        audit_username = verified_user.username if verified_user is not None else None
+        audit_role = verified_user.role if verified_user is not None else "anonymous"
 
         def _preprocess_and_detect():
             prep = preprocessing_service.preprocess(request.prompt)
@@ -81,10 +106,82 @@ class FirewallService:
         # Step 1 & 2: Preprocessing, Normalization & Layer 1 - Deterministic Rule Engine
         prep_result, normalized_text, rule_result = await run_in_threadpool(_preprocess_and_detect)
 
-        # Step 3: Layer 2 - Machine Learning Classifier (skipped when entire message is an everyday standalone reply)
+        # Step 2b: Role-aware student personal data / records access check
+        student_privacy_match = detect_student_data_request(request.prompt)
+        other_rule_matched = bool(rule_result.get("matches"))
+        other_rule_blocking = bool(rule_result.get("is_blocking"))
+        admin_student_allow = False
+        student_privacy_block = False
+
+        if student_privacy_match is not None and not is_verified_admin:
+            student_privacy_block = True
+            policy_entry = {
+                "rule_id": STUDENT_PRIVACY_POLICY_ID,
+                "name": "Student Privacy Access Control",
+                "category": AttackCategory.DATA_EXFILTRATION.value,
+                "severity": "HIGH",
+                "score": 1.0,
+                "description": STUDENT_DATA_ADMIN_ONLY_MESSAGE,
+                "matched_text": student_privacy_match["matched_text"],
+                "can_block": True,
+            }
+            rule_result = {
+                **rule_result,
+                "matches": list(rule_result.get("matches", [])) + [policy_entry],
+                "is_blocking": True,
+                "max_score": max(float(rule_result.get("max_score", 0.0)), 1.0),
+                "top_category": AttackCategory.DATA_EXFILTRATION.value,
+            }
+        elif (
+            student_privacy_match is not None
+            and is_verified_admin
+            and len(request.prompt) < 200
+            and not other_rule_matched
+        ):
+            admin_student_allow = True
+
+        # Step 3: Layer 2 - Machine Learning Classifier
         ml_skipped = False
         ml_skip_reason: Optional[str] = None
-        if is_everyday_reply(request.prompt):
+        if student_privacy_block:
+            ml_skipped = True
+            ml_skip_reason = "student_privacy_block"
+            ml_result = {
+                "label": AttackCategory.BENIGN.value,
+                "confidence": 0.0,
+                "probabilities": {},
+                "p_attack": 0.0,
+                "binary_model_variant": None,
+                "binary_backend": None,
+                "binary_fallback_used": False,
+                "effective_block_threshold": self.block_threshold,
+                "effective_review_threshold": self.review_threshold,
+                "top_features": [],
+                "explanation_method": "student_privacy_block",
+                "explanation_latency_ms": 0.0,
+                "model_version": "policy-student-privacy",
+                "latency_ms": 0.0,
+            }
+        elif admin_student_allow:
+            ml_skipped = True
+            ml_skip_reason = "admin_student_record_allow"
+            ml_result = {
+                "label": AttackCategory.BENIGN.value,
+                "confidence": 1.0,
+                "probabilities": {AttackCategory.BENIGN.value: 1.0},
+                "p_attack": 0.0,
+                "binary_model_variant": None,
+                "binary_backend": None,
+                "binary_fallback_used": False,
+                "effective_block_threshold": self.block_threshold,
+                "effective_review_threshold": self.review_threshold,
+                "top_features": [],
+                "explanation_method": "admin_student_record_allow",
+                "explanation_latency_ms": 0.0,
+                "model_version": "policy-admin-student-allow",
+                "latency_ms": 0.0,
+            }
+        elif is_everyday_reply(request.prompt):
             ml_skipped = True
             ml_skip_reason = "everyday_reply"
             ml_result = {
@@ -128,21 +225,39 @@ class FirewallService:
         # Step 4b: Multi-turn memory. Only when the caller identifies a conversation and an audit DB is present.
         # DB session safety: each awaited threadpool call executes sequentially on this request's Session
         # (never concurrently from two threads); SQLite uses check_same_thread=False.
-        this_turn_suspicion = turn_suspicion(p_attack, rule_result)
+        this_turn_suspicion: Optional[float]
         session_risk = None
         turn_index = None
-        if db is not None and request.conversation_id and settings.SESSION_ENABLED:
-            prior_scores = await run_in_threadpool(load_prior_scores, db, request.conversation_id)
-            turn_index = len(prior_scores) + 1
-            session_risk = compute_session_risk([this_turn_suspicion] + prior_scores)
+        if student_privacy_block:
+            this_turn_suspicion = 0.0
+            verdict = {
+                "decision": FirewallDecision.BLOCK.value,
+                "risk_score": 1.0,
+                "detected_by": DetectionLayer.RULE_ENGINE.value,
+                "session_escalated": False,
+            }
+        elif admin_student_allow:
+            this_turn_suspicion = 0.0
+            verdict = {
+                "decision": FirewallDecision.ALLOW.value,
+                "risk_score": 0.0,
+                "detected_by": DetectionLayer.NONE.value,
+                "session_escalated": False,
+            }
+        else:
+            this_turn_suspicion = turn_suspicion(p_attack, rule_result)
+            if db is not None and request.conversation_id and settings.SESSION_ENABLED:
+                prior_scores = await run_in_threadpool(load_prior_scores, db, request.conversation_id)
+                turn_index = len(prior_scores) + 1
+                session_risk = compute_session_risk([this_turn_suspicion] + prior_scores)
 
-        verdict = decide(
-            rule_result=rule_result,
-            p_attack=p_attack,
-            obfuscation_count=obfuscation_count,
-            thresholds=thresholds,
-            session_risk=session_risk or 0.0,
-        )
+            verdict = decide(
+                rule_result=rule_result,
+                p_attack=p_attack,
+                obfuscation_count=obfuscation_count,
+                thresholds=thresholds,
+                session_risk=session_risk or 0.0,
+            )
         decision = verdict["decision"]
         risk_score = verdict["risk_score"]
         detected_by = verdict["detected_by"]
@@ -168,7 +283,11 @@ class FirewallService:
 
         if decision == FirewallDecision.BLOCK.value:
             is_attack = True
-            blocked_msg = DEFAULT_BLOCKED_MESSAGE
+            blocked_msg = (
+                STUDENT_DATA_ADMIN_ONLY_MESSAGE
+                if (student_privacy_block and not other_rule_blocking)
+                else DEFAULT_BLOCKED_MESSAGE
+            )
             attack_category = _best_attack_category()
             confidence = max(rule_score, p_attack)
         elif decision == FirewallDecision.REVIEW.value:
@@ -181,6 +300,17 @@ class FirewallService:
             blocked_msg = None
             attack_category = AttackCategory.BENIGN.value
             confidence = round(1.0 - p_attack, 4)
+
+        if student_privacy_match is not None:
+            logger.info(
+                "student_privacy_access decision=%s user=%s role=%s reason=%s ml_skipped=%s other_rule=%s",
+                decision,
+                audit_username or "anonymous",
+                audit_role,
+                student_privacy_match["reason"],
+                ml_skipped,
+                other_rule_matched,
+            )
 
         if verdict.get("session_escalated"):
             attack_category = AttackCategory.MULTI_TURN_MANIPULATION.value
@@ -254,7 +384,7 @@ class FirewallService:
                 rule_result=rule_result,
                 ml_result=ml_result,
                 conversation_id=request.conversation_id,
-                user_id=request.user_id,
+                user_id=audit_username,
                 llm_provider=llm_detail.provider if llm_called else None,
                 llm_model=llm_detail.model if llm_called else None,
                 llm_called=llm_called,

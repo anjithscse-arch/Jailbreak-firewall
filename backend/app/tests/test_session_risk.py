@@ -215,9 +215,9 @@ def test_chat_stateful_mode_inspects_only_latest_turn(client, monkeypatch):
     flags = []
     original = firewall_service.analyze_prompt
 
-    async def spy(request, db=None):
+    async def spy(request, db=None, authenticated_user=None):
         flags.append((request.forward_to_llm, request.conversation_id))
-        return await original(request, db=db)
+        return await original(request, db=db, authenticated_user=authenticated_user)
 
     monkeypatch.setattr(firewall_service, "analyze_prompt", spy)
     cid = f"chat-{uuid.uuid4().hex[:12]}"

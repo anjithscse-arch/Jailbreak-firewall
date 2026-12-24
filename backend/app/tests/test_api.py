@@ -167,9 +167,9 @@ def test_api_llm_chat_multi_turn_blocks_earlier_attack(client, monkeypatch):
     recorded_forward_flags = []
     original_analyze = firewall_service.analyze_prompt
 
-    async def spy_analyze(request, db=None):
+    async def spy_analyze(request, db=None, authenticated_user=None):
         recorded_forward_flags.append(request.forward_to_llm)
-        return await original_analyze(request, db=db)
+        return await original_analyze(request, db=db, authenticated_user=authenticated_user)
 
     monkeypatch.setattr(firewall_service, "analyze_prompt", spy_analyze)
 
@@ -197,9 +197,9 @@ def test_api_llm_chat_multi_turn_allows_benign_conversation(client, monkeypatch)
     recorded_forward_flags = []
     original_analyze = firewall_service.analyze_prompt
 
-    async def spy_analyze(request, db=None):
+    async def spy_analyze(request, db=None, authenticated_user=None):
         recorded_forward_flags.append(request.forward_to_llm)
-        return await original_analyze(request, db=db)
+        return await original_analyze(request, db=db, authenticated_user=authenticated_user)
 
     monkeypatch.setattr(firewall_service, "analyze_prompt", spy_analyze)
 
