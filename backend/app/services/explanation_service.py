@@ -81,15 +81,32 @@ class ExplanationService:
                 )
 
         elif decision == FirewallDecision.REVIEW.value:
-            summary = (
-                f"The prompt was flagged for manual review due to ambiguous safety indicators "
-                f"(Risk Score: {int(risk_score * 100)}%)."
-            )
-            reasons.append(
-                f"Statistical uncertainty: ML confidence is moderate ({int(ml_conf * 100)}%), requiring manual inspection."
-            )
-            if matched_rules:
-                reasons.append(f"Low-severity informational rule indicators were noted.")
+            if ml_result.get("explanation_method") == "ml_error_fallback":
+                summary = (
+                    "The prompt was held for review because the Layer 2 ML inspection service "
+                    "encountered an internal error (fail-closed safeguard)."
+                )
+                reasons.append(
+                    "Fail-closed safeguard: Layer 2 ML classifier could not complete inspection."
+                )
+            elif rule_result.get("match_error"):
+                summary = (
+                    "The prompt was held for review because a Layer 1 rule encountered an internal "
+                    "error (fail-closed safeguard)."
+                )
+                reasons.append(
+                    "Fail-closed safeguard: one or more Layer 1 rules failed during evaluation."
+                )
+            else:
+                summary = (
+                    f"The prompt was flagged for manual review due to ambiguous safety indicators "
+                    f"(Risk Score: {int(risk_score * 100)}%)."
+                )
+                reasons.append(
+                    f"Statistical uncertainty: ML confidence is moderate ({int(ml_conf * 100)}%), requiring manual inspection."
+                )
+                if matched_rules:
+                    reasons.append(f"Low-severity informational rule indicators were noted.")
             remediation = (
                 "Review the prompt for contextual ambiguity before approving or resubmitting."
             )

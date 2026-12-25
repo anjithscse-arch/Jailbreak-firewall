@@ -256,87 +256,109 @@ class MLPredictor:
                 "latency_ms": 0.0,
             }
 
-        # 10-class model and LIME always use unified lowercasing preprocess_for_ml.
-        processed_text = preprocess_for_ml(text)
-        X = vectorizer.transform([processed_text])
-        probas = classifier.predict_proba(X)[0]
-        classes = label_encoder.classes_
+        try:
+            # 10-class model and LIME always use unified lowercasing preprocess_for_ml.
+            processed_text = preprocess_for_ml(text)
+            X = vectorizer.transform([processed_text])
+            probas = classifier.predict_proba(X)[0]
+            classes = label_encoder.classes_
 
-        top_idx = int(np.argmax(probas))
-        predicted_label = str(classes[top_idx])
-        confidence = float(probas[top_idx])
+            top_idx = int(np.argmax(probas))
+            predicted_label = str(classes[top_idx])
+            confidence = float(probas[top_idx])
 
-        prob_dict = {
-            str(cls_name): round(float(prob), 4)
-            for cls_name, prob in zip(classes, probas)
-        }
+            prob_dict = {
+                str(cls_name): round(float(prob), 4)
+                for cls_name, prob in zip(classes, probas)
+            }
 
-        # Binary p_attack scoring (transformer uses raw text with case-preserving head/tail inside backend).
-        binary_backend_used = active_backend
-        binary_fallback_used = configured_backend != "tfidf" and active_backend != "transformer"
-        binary_variant: Optional[str] = None
+            # Binary p_attack scoring (transformer uses raw text with case-preserving head/tail inside backend).
+            binary_backend_used = active_backend
+            binary_fallback_used = configured_backend != "tfidf" and active_backend != "transformer"
+            binary_variant: Optional[str] = None
 
-        if active_backend == "transformer":
-            try:
-                raw_prob = self.transformer_backend.predict_proba(text)
-                p_attack = round(float(raw_prob), 4)
-                loaded_dir = self.transformer_backend.loaded_dir
-                binary_variant = loaded_dir.name if loaded_dir is not None else Path(settings.TRANSFORMER_MODEL_DIR).name
-                effective_block_threshold = settings.TRANSFORMER_BLOCK_THRESHOLD
-                effective_review_threshold = settings.TRANSFORMER_REVIEW_THRESHOLD
-            except Exception as exc:
-                msg = f"Transformer inference failed: {exc}"
-                logger.error("%s. Falling back to TF-IDF binary model with TF-IDF thresholds.", msg)
-                with self._load_lock:
-                    self._last_runtime_fallback_reason = msg
+            if active_backend == "transformer":
+                try:
+                    raw_prob = self.transformer_backend.predict_proba(text)
+                    p_attack = round(float(raw_prob), 4)
+                    loaded_dir = self.transformer_backend.loaded_dir
+                    binary_variant = loaded_dir.name if loaded_dir is not None else Path(settings.TRANSFORMER_MODEL_DIR).name
+                    effective_block_threshold = settings.TRANSFORMER_BLOCK_THRESHOLD
+                    effective_review_threshold = settings.TRANSFORMER_REVIEW_THRESHOLD
+                except Exception as exc:
+                    msg = f"Transformer inference failed: {exc}"
+                    logger.error("%s. Falling back to TF-IDF binary model with TF-IDF thresholds.", msg)
+                    with self._load_lock:
+                        self._last_runtime_fallback_reason = msg
+                    p_attack, binary_variant = self._score_tfidf_or_multiclass(processed_text, prob_dict)
+                    binary_backend_used = "tfidf"
+                    binary_fallback_used = True
+                    effective_block_threshold = settings.DEFAULT_ML_THRESHOLD
+                    effective_review_threshold = settings.REVIEW_THRESHOLD
+            else:
                 p_attack, binary_variant = self._score_tfidf_or_multiclass(processed_text, prob_dict)
                 binary_backend_used = "tfidf"
-                binary_fallback_used = True
                 effective_block_threshold = settings.DEFAULT_ML_THRESHOLD
                 effective_review_threshold = settings.REVIEW_THRESHOLD
-        else:
-            p_attack, binary_variant = self._score_tfidf_or_multiclass(processed_text, prob_dict)
-            binary_backend_used = "tfidf"
-            effective_block_threshold = settings.DEFAULT_ML_THRESHOLD
-            effective_review_threshold = settings.REVIEW_THRESHOLD
 
-        # Explainability feature attribution (10-class model)
-        if include_explanation:
-            t_exp_0 = time.perf_counter()
-            exp_res = FeatureExplainer.explain_with_metadata(
-                text=processed_text,
-                predicted_label=predicted_label,
-                vectorizer=vectorizer,
-                classifier=classifier,
-                label_encoder=label_encoder,
-                top_k=5
-            )
-            explanation_latency_ms = round((time.perf_counter() - t_exp_0) * 1000.0, 2)
-            top_features = exp_res["features"]
-            explanation_method = exp_res["explanation_method"]
-        else:
-            explanation_latency_ms = 0.0
-            top_features = []
-            explanation_method = None
+            # Explainability feature attribution (10-class model)
+            if include_explanation:
+                t_exp_0 = time.perf_counter()
+                exp_res = FeatureExplainer.explain_with_metadata(
+                    text=processed_text,
+                    predicted_label=predicted_label,
+                    vectorizer=vectorizer,
+                    classifier=classifier,
+                    label_encoder=label_encoder,
+                    top_k=5
+                )
+                explanation_latency_ms = round((time.perf_counter() - t_exp_0) * 1000.0, 2)
+                top_features = exp_res["features"]
+                explanation_method = exp_res["explanation_method"]
+            else:
+                explanation_latency_ms = 0.0
+                top_features = []
+                explanation_method = None
 
-        latency_ms = (time.perf_counter() - start_time) * 1000.0
+            latency_ms = (time.perf_counter() - start_time) * 1000.0
 
-        return {
-            "label": predicted_label,
-            "confidence": round(confidence, 4),
-            "probabilities": prob_dict,
-            "p_attack": p_attack,
-            "binary_model_variant": binary_variant,
-            "binary_backend": binary_backend_used,
-            "binary_fallback_used": binary_fallback_used,
-            "effective_block_threshold": effective_block_threshold,
-            "effective_review_threshold": effective_review_threshold,
-            "top_features": top_features,
-            "explanation_method": explanation_method,
-            "explanation_latency_ms": explanation_latency_ms,
-            "model_version": metadata.get("version", "tfidf-logreg-v1"),
-            "latency_ms": round(latency_ms, 2),
-        }
+            return {
+                "label": predicted_label,
+                "confidence": round(confidence, 4),
+                "probabilities": prob_dict,
+                "p_attack": p_attack,
+                "binary_model_variant": binary_variant,
+                "binary_backend": binary_backend_used,
+                "binary_fallback_used": binary_fallback_used,
+                "effective_block_threshold": effective_block_threshold,
+                "effective_review_threshold": effective_review_threshold,
+                "top_features": top_features,
+                "explanation_method": explanation_method,
+                "explanation_latency_ms": explanation_latency_ms,
+                "model_version": metadata.get("version", "tfidf-logreg-v1"),
+                "latency_ms": round(latency_ms, 2),
+            }
+        except Exception:
+            logger.error("ML inference error — failing closed for review", exc_info=True)
+            latency_ms = (time.perf_counter() - start_time) * 1000.0
+            safe_review_score = min(0.60, max(0.0, float(settings.DEFAULT_ML_THRESHOLD) - 0.01))
+            return {
+                "label": AttackCategory.DIRECT_PROMPT_INJECTION.value,
+                "confidence": 0.50,
+                "probabilities": {},
+                "p_attack": safe_review_score,
+                "binary_model_variant": None,
+                "binary_backend": None,
+                "binary_fallback_used": True,
+                "effective_block_threshold": settings.DEFAULT_ML_THRESHOLD,
+                "effective_review_threshold": settings.REVIEW_THRESHOLD,
+                "top_features": [],
+                "explanation_method": "ml_error_fallback",
+                "explanation_latency_ms": 0.0,
+                "model_version": "fallback-ml-error",
+                "latency_ms": round(latency_ms, 2),
+                "ml_error": True,
+            }
 
 
 ml_predictor = MLPredictor()

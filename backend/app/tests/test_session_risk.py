@@ -212,6 +212,15 @@ async def test_session_escalated_turns_are_stored_with_scores(db_session, monkey
 def test_chat_stateful_mode_inspects_only_latest_turn(client, monkeypatch):
     from app.services.firewall_service import firewall_service
 
+    # Obtain a valid server-signed conversation_id for this caller (Turn 1).
+    first_res = client.post(
+        "/api/llm/chat",
+        json={"messages": [{"role": "user", "content": "What is Python?"}]},
+    )
+    assert first_res.status_code == 200
+    cid = first_res.json()["conversation_id"]
+    assert cid and cid.startswith("c_")
+
     flags = []
     original = firewall_service.analyze_prompt
 
@@ -220,7 +229,6 @@ def test_chat_stateful_mode_inspects_only_latest_turn(client, monkeypatch):
         return await original(request, db=db, authenticated_user=authenticated_user)
 
     monkeypatch.setattr(firewall_service, "analyze_prompt", spy)
-    cid = f"chat-{uuid.uuid4().hex[:12]}"
     res = client.post(
         "/api/llm/chat",
         json={

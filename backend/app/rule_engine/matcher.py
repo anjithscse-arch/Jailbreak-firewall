@@ -191,8 +191,30 @@ class RuleMatcher:
                 "can_block": False,
                 "timed_out": True,
             }
-        except Exception:
-            matched = False
+        except Exception as exc:
+            rule_code = rule_dict.get("rule_code", "CUSTOM_RULE")
+            logger.error(
+                "Matcher error on rule '%s' (%s) — failing closed for review: %s",
+                rule_code,
+                type(exc).__name__,
+                exc,
+            )
+            if raise_on_timeout:
+                raise
+            return {
+                "rule_id": rule_code,
+                "name": f"{rule_dict.get('name', 'Security Rule')} (Matcher Error)",
+                "category": rule_dict.get("category", "DIRECT_PROMPT_INJECTION"),
+                "severity": RuleSeverity.MEDIUM.value,
+                "score": RuleSeverity.MEDIUM.default_score,
+                "description": (
+                    "Rule evaluation encountered an internal error; "
+                    "flagged fail-closed for review."
+                ),
+                "matched_text": "[RULE_ERROR]",
+                "can_block": False,
+                "match_error": True,
+            }
 
         if matched:
             base_score = RuleSeverity(severity).default_score

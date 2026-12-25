@@ -35,8 +35,8 @@ async def get_components_health(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
         if dialect == "sqlite":
             journal_mode = db.execute(text("PRAGMA journal_mode")).scalar()
-    except Exception as e:
-        db_status = f"error: {str(e)}"
+    except Exception:
+        db_status = "error"
 
     if db_status == "ok":
         try:

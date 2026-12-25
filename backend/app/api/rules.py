@@ -15,6 +15,7 @@ from app.schemas.rules import (
     RuleResponse,
     RuleTestRequest,
     RuleTestResponse,
+    validate_rule_regex,
 )
 from app.schemas.common import ApiResponse
 from app.services.rule_engine_service import rule_engine_service
@@ -106,6 +107,15 @@ async def update_rule(
         raise HTTPException(status_code=404, detail=f"Rule with ID '{rule_id}' not found.")
 
     update_data = rule_update.model_dump(exclude_unset=True)
+    effective_pattern = update_data.get("pattern", rule.pattern)
+    effective_type = update_data.get("pattern_type", rule.pattern_type)
+    effective_cs = update_data.get("case_sensitive", rule.case_sensitive)
+    if any(k in update_data for k in ("pattern", "pattern_type", "case_sensitive")):
+        try:
+            validate_rule_regex(effective_pattern, effective_type, effective_cs)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     for field, val in update_data.items():
         setattr(rule, field, val)
 

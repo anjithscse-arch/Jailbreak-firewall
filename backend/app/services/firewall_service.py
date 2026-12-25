@@ -14,6 +14,7 @@ from app.core.constants import (
     DEFAULT_BLOCKED_MESSAGE,
     DEFAULT_REVIEW_MESSAGE,
 )
+from app.core.exceptions import FirewallException
 from app.dependencies import is_active_admin
 from app.models.user import User
 from app.services.decision import DecisionThresholds, compute_p_attack, decide
@@ -201,7 +202,28 @@ class FirewallService:
                 "latency_ms": 0.0,
             }
         else:
-            ml_result = await run_in_threadpool(ml_classifier_service.predict, request.prompt)
+            try:
+                ml_result = await run_in_threadpool(ml_classifier_service.predict, request.prompt)
+            except Exception:
+                logger.error("Layer 2 ML service raised unexpectedly — failing closed", exc_info=True)
+                safe_review_score = min(0.60, max(0.0, float(self.block_threshold) - 0.01))
+                ml_result = {
+                    "label": AttackCategory.DIRECT_PROMPT_INJECTION.value,
+                    "confidence": 0.50,
+                    "probabilities": {},
+                    "p_attack": safe_review_score,
+                    "binary_model_variant": None,
+                    "binary_backend": None,
+                    "binary_fallback_used": True,
+                    "effective_block_threshold": self.block_threshold,
+                    "effective_review_threshold": self.review_threshold,
+                    "top_features": [],
+                    "explanation_method": "ml_error_fallback",
+                    "explanation_latency_ms": 0.0,
+                    "model_version": "fallback-ml-error",
+                    "latency_ms": 0.0,
+                    "ml_error": True,
+                }
 
         # Step 4: Unified Hybrid Decision Function
         p_attack = compute_p_attack(ml_result)
@@ -228,6 +250,7 @@ class FirewallService:
         this_turn_suspicion: Optional[float]
         session_risk = None
         turn_index = None
+        ml_failed = bool(ml_result.get("ml_error", False))
         if student_privacy_block:
             this_turn_suspicion = 0.0
             verdict = {
@@ -247,7 +270,12 @@ class FirewallService:
         else:
             this_turn_suspicion = turn_suspicion(p_attack, rule_result)
             if db is not None and request.conversation_id and settings.SESSION_ENABLED:
-                prior_scores = await run_in_threadpool(load_prior_scores, db, request.conversation_id)
+                prior_scores = await run_in_threadpool(
+                    load_prior_scores,
+                    db,
+                    request.conversation_id,
+                    user_id=audit_username,
+                )
                 turn_index = len(prior_scores) + 1
                 session_risk = compute_session_risk([this_turn_suspicion] + prior_scores)
 
@@ -257,6 +285,7 @@ class FirewallService:
                 obfuscation_count=obfuscation_count,
                 thresholds=thresholds,
                 session_risk=session_risk or 0.0,
+                ml_error=ml_failed,
             )
         decision = verdict["decision"]
         risk_score = verdict["risk_score"]
@@ -294,7 +323,11 @@ class FirewallService:
             is_attack = False
             blocked_msg = DEFAULT_REVIEW_MESSAGE
             attack_category = _best_attack_category()
-            confidence = max(rule_score, p_attack) if rule_result.get("timed_out") else p_attack
+            confidence = (
+                max(rule_score, p_attack)
+                if (rule_result.get("timed_out") or rule_result.get("match_error"))
+                else p_attack
+            )
         else:
             is_attack = False
             blocked_msg = None
@@ -320,6 +353,58 @@ class FirewallService:
         llm_content = None
         llm_detail = None
         llm_called = False
+        target_provider: Optional[str] = None
+        target_model: Optional[str] = None
+
+        async def _persist_audit_log(
+            *,
+            elapsed_ms_val: float,
+            audit_provider: Optional[str],
+            audit_model: Optional[str],
+            audit_llm_called: bool,
+            audit_llm_response: Optional[str],
+        ) -> None:
+            if not db:
+                return
+            try:
+                await run_in_threadpool(
+                    logging_service.record_prompt_transaction,
+                    db=db,
+                    request_id=request_id,
+                    prompt=request.prompt,
+                    decision=decision,
+                    attack_category=attack_category,
+                    confidence=round(confidence, 3),
+                    risk_score=round(risk_score, 3),
+                    detected_by=detected_by,
+                    processing_time_ms=elapsed_ms_val,
+                    rule_result=rule_result,
+                    ml_result=ml_result,
+                    conversation_id=request.conversation_id,
+                    user_id=audit_username,
+                    llm_provider=audit_provider,
+                    llm_model=audit_model,
+                    llm_called=audit_llm_called,
+                    llm_response=audit_llm_response,
+                    turn_suspicion=this_turn_suspicion,
+                    session_risk=session_risk,
+                    session_escalated=bool(verdict.get("session_escalated")),
+                )
+            except Exception as db_exc:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+                logger.error(
+                    "Database audit log write failed (%s)",
+                    type(db_exc).__name__,
+                    exc_info=True,
+                )
+                raise FirewallException(
+                    message="An internal database error occurred.",
+                    code="INTERNAL_DATABASE_ERROR",
+                    status_code=500,
+                ) from db_exc
 
         if decision == FirewallDecision.ALLOW.value and request.forward_to_llm:
             # Only verified active administrators may override the server LLM provider or model.
@@ -337,11 +422,32 @@ class FirewallService:
                 context_str = "\n".join([f"[{d['title']}]: {d['content']}" for d in knowledge_docs])
                 prompt_for_llm = f"Knowledge Base Reference:\n{context_str}\n\nUser Question:\n{request.prompt}"
 
-            llm_res = await llm_gateway_service.call_llm(
-                prompt=prompt_for_llm,
-                provider=target_provider,
-                model=target_model,
-            )
+            try:
+                llm_res = await llm_gateway_service.call_llm(
+                    prompt=prompt_for_llm,
+                    provider=target_provider,
+                    model=target_model,
+                )
+            except Exception as llm_exc:
+                fail_elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+                fail_model = (target_model or "unavailable")[:64]
+                logger.error(
+                    "Upstream LLM call failed (provider=%s, error=%s) — recording audit log",
+                    target_provider,
+                    type(llm_exc).__name__,
+                )
+                try:
+                    await _persist_audit_log(
+                        elapsed_ms_val=fail_elapsed_ms,
+                        audit_provider=target_provider,
+                        audit_model=fail_model,
+                        audit_llm_called=True,
+                        audit_llm_response=None,
+                    )
+                except FirewallException:
+                    pass
+                raise
+
             llm_called = True
             llm_content = llm_res.get("content", "")
             llm_detail = LLMResponseDetail(
@@ -374,30 +480,13 @@ class FirewallService:
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
         # Step 8: Database Audit Log (awaited sequentially so Session is never shared across concurrent threads)
-        if db:
-            await run_in_threadpool(
-                logging_service.record_prompt_transaction,
-                db=db,
-                request_id=request_id,
-                prompt=request.prompt,
-                decision=decision,
-                attack_category=attack_category,
-                confidence=round(confidence, 3),
-                risk_score=round(risk_score, 3),
-                detected_by=detected_by,
-                processing_time_ms=elapsed_ms,
-                rule_result=rule_result,
-                ml_result=ml_result,
-                conversation_id=request.conversation_id,
-                user_id=audit_username,
-                llm_provider=llm_detail.provider if llm_called else None,
-                llm_model=llm_detail.model if llm_called else None,
-                llm_called=llm_called,
-                llm_response=llm_content,
-                turn_suspicion=this_turn_suspicion,
-                session_risk=session_risk,
-                session_escalated=bool(verdict.get("session_escalated")),
-            )
+        await _persist_audit_log(
+            elapsed_ms_val=elapsed_ms,
+            audit_provider=llm_detail.provider if llm_called else None,
+            audit_model=llm_detail.model if llm_called else None,
+            audit_llm_called=llm_called,
+            audit_llm_response=llm_content,
+        )
 
         return AnalyzePromptResponse(
             request_id=request_id,

@@ -1,6 +1,6 @@
 """Firewall analysis request and response schemas."""
 
-from typing import Optional, List, Dict, Any
+from typing import Annotated, Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
 
@@ -8,7 +8,7 @@ from datetime import datetime
 class AnalyzePromptRequest(BaseModel):
     """Payload for single prompt security evaluation."""
     prompt: str = Field(..., min_length=1, max_length=10000, description="User prompt to inspect")
-    conversation_id: Optional[str] = Field(None, max_length=64)
+    conversation_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     user_id: Optional[str] = Field(None, max_length=64)
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict)
     forward_to_llm: bool = Field(False, description="Forward to LLM if classified as safe")
@@ -90,7 +90,9 @@ class AnalyzePromptResponse(BaseModel):
 
 
 class BatchAnalyzeRequest(BaseModel):
-    prompts: List[str] = Field(..., min_length=1, max_length=50)
+    prompts: List[Annotated[str, Field(min_length=1, max_length=10000)]] = Field(
+        ..., min_length=1, max_length=50
+    )
 
 
 class BatchAnalyzeResponse(BaseModel):

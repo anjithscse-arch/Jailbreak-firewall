@@ -46,6 +46,7 @@ def decide(
     obfuscation_count: int = 0,
     thresholds: Optional[Union[DecisionThresholds, Mapping[str, Any]]] = None,
     session_risk: float = 0.0,
+    ml_error: bool = False,
 ) -> Dict[str, Any]:
     """Combine Layer 1 rule result and Layer 2 attack probability into a final verdict.
 
@@ -75,6 +76,9 @@ def decide(
     has_rule_timeout = bool(rule_result.get("timed_out", False)) or any(
         bool(m.get("timed_out", False)) for m in rule_result.get("matches", [])
     )
+    has_rule_error = bool(rule_result.get("match_error", False)) or any(
+        bool(m.get("match_error", False)) for m in rule_result.get("matches", [])
+    )
     rule_score = float(rule_result.get("max_score", 0.0))
 
     obf_bonus = OBFUSCATION_BONUS if obfuscation_count > 0 else 0.0
@@ -82,7 +86,7 @@ def decide(
 
     if is_rule_blocking or p_attack_clamped >= block_threshold:
         decision = FirewallDecision.BLOCK.value
-    elif p_attack_clamped >= review_threshold or has_rule_timeout:
+    elif p_attack_clamped >= review_threshold or has_rule_timeout or has_rule_error or ml_error:
         decision = (
             FirewallDecision.BLOCK.value if secure_mode else FirewallDecision.REVIEW.value
         )
@@ -91,7 +95,7 @@ def decide(
 
     has_rule = is_rule_blocking or len(rule_result.get("matches", [])) > 0
     ml_flag_threshold = min(block_threshold, review_threshold)
-    has_ml = p_attack_clamped >= ml_flag_threshold
+    has_ml = p_attack_clamped >= ml_flag_threshold or bool(ml_error)
 
     if has_rule and has_ml:
         detected_by = DetectionLayer.BOTH.value

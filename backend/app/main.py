@@ -107,14 +107,22 @@ async def firewall_exception_handler(request: Request, exc: FirewallException):
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    sanitized_errors = [
+        {
+            "type": err.get("type"),
+            "loc": err.get("loc"),
+            "msg": err.get("msg"),
+        }
+        for err in exc.errors()
+    ]
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=422,
         content={
             "success": False,
             "error": {
                 "code": "VALIDATION_ERROR",
                 "message": "Input validation failed",
-                "details": exc.errors(),
+                "details": sanitized_errors,
             },
         },
     )

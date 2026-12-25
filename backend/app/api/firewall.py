@@ -2,7 +2,7 @@
 
 import time
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 from app.core.rate_limit import rate_limit
 from app.database import get_db
@@ -16,6 +16,7 @@ from app.schemas.firewall import (
     BatchAnalyzeResponse,
 )
 from app.services.firewall_service import firewall_service
+from app.services.session_risk import ANON_SESSION_COOKIE, resolve_http_conversation_id
 
 router = APIRouter(prefix="/api/firewall", tags=["Firewall"])
 
@@ -28,10 +29,34 @@ router = APIRouter(prefix="/api/firewall", tags=["Firewall"])
 )
 async def analyze_prompt(
     request: AnalyzePromptRequest,
+    http_request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
     """Evaluate prompt against Layer 1 rules, access control policies, and Layer 2 ML classifier."""
+    verified_username = (
+        current_user.username if (current_user is not None and current_user.is_active) else None
+    )
+    existing_anon_sid = http_request.cookies.get(ANON_SESSION_COOKIE)
+    effective_cid, new_anon_sid = resolve_http_conversation_id(
+        requested_cid=request.conversation_id,
+        verified_username=verified_username,
+        existing_anon_sid=existing_anon_sid,
+        mint_if_missing=False,
+    )
+    if new_anon_sid is not None:
+        response.set_cookie(
+            key=ANON_SESSION_COOKIE,
+            value=new_anon_sid,
+            httponly=True,
+            samesite="lax",
+            secure=settings.is_production,
+            max_age=86400,
+        )
+    if effective_cid != request.conversation_id:
+        request = request.model_copy(update={"conversation_id": effective_cid})
+
     return await firewall_service.analyze_prompt(
         request,
         db=db,

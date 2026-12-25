@@ -25,6 +25,7 @@ class RuleScorer:
                 "is_blocking": False,
                 "review_signal": False,
                 "timed_out": False,
+                "match_error": False,
                 "matched_count": 0,
                 "execution_time_ms": execution_time_ms,
             }
@@ -62,6 +63,7 @@ class RuleScorer:
         # Only calibrated high-precision or allowlisted expert rules may block alone
         is_blocking = has_blocking_rule or (max_blocking_score >= self.block_threshold)
         timed_out = any(bool(m.get("timed_out", False)) for m in matches)
+        match_error = any(bool(m.get("match_error", False)) for m in matches)
         review_signal = (not is_blocking) and (len(matches) > 0)
 
         return {
@@ -71,6 +73,7 @@ class RuleScorer:
             "is_blocking": is_blocking,
             "review_signal": review_signal,
             "timed_out": timed_out,
+            "match_error": match_error,
             "matched_count": len(matches),
             "execution_time_ms": round(execution_time_ms, 2),
         }
