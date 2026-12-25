@@ -5,7 +5,7 @@
 [![React](https://img.shields.io/badge/React-18.3-61dafb.svg)](https://react.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-3.4-38bdf8.svg)](https://tailwindcss.com/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-200%2F200%20passing-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-201%2F201%20passing-brightgreen.svg)]()
 
 A local-first, academic security gateway placed between users and Large Language Models (LLMs). It inspects, scores, explains, and intercepts prompt injection, jailbreak, secret-exfiltration, and unauthorized student-data requests using a **Two-Layer Defensive Architecture** before allowed prompts reach the upstream LLM.
 
@@ -61,7 +61,7 @@ PI_fireWall/
 │   ├── app/ml/               # TF-IDF & optional RoBERTa backends, preprocessing, LIME, eval_probs
 │   ├── app/rule_engine/      # normalizer, obfuscation checks, 28 default rules, bounded-timeout matcher
 │   ├── app/services/         # firewall pipeline, decision(), session_risk, short_replies, student_privacy
-│   ├── app/tests/            # 200 automated pytest tests (isolated from live DB and .env)
+│   ├── app/tests/            # 201 automated pytest tests (isolated from live DB and .env)
 │   ├── data/                 # datasets and leak-free splits_v3 (70/10/20)
 │   ├── migrations/           # Alembic migrations (head: 0003_model_registry)
 │   └── reports/              # frozen JSON/Markdown evaluation reports
@@ -282,7 +282,7 @@ cd ..\frontend
 npx tsc --noEmit
 ```
 
-**Verified results:** `200 passed` in backend pytest; `npx tsc --noEmit` exits `0`.
+**Verified results:** `201 passed` in backend pytest; `npx tsc --noEmit` exits `0`.
 
 ---
 
