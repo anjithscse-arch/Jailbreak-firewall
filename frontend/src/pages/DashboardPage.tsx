@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { metricsApi } from '../api/metricsApi';
 import { logsApi } from '../api/logsApi';
+import { extractApiErrorMessage } from '../api/errors';
+import { useAuth } from '../context/AuthContext';
 import { MetricsSummary, TimelinePoint, CategoryDistribution } from '../types/metrics';
 import { PromptRecord } from '../types/logs';
 import { MetricsCard } from '../components/MetricsCard';
@@ -23,6 +25,7 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 
 export const DashboardPage: React.FC = () => {
+  const { isAdmin, loading: authLoading } = useAuth();
   const [summary, setSummary] = useState<MetricsSummary | null>(null);
   const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
   const [categories, setCategories] = useState<CategoryDistribution[]>([]);
@@ -45,18 +48,38 @@ export const DashboardPage: React.FC = () => {
       setCategories(catRes);
       setRecentLogs(logsRes.items);
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to load telemetry data.');
+      setError(extractApiErrorMessage(err, 'Failed to load telemetry data.'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!isAdmin) {
+      setLoading(false);
+      setError('Admin login required to view dashboard telemetry.');
+      return;
+    }
     fetchDashboardData();
-  }, []);
+  }, [isAdmin, authLoading]);
 
-  if (loading && !summary) {
+  if (authLoading || (loading && !summary)) {
     return <LoadingSpinner message="Aggregating firewall telemetry..." size="lg" />;
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-3">
+        <span>Admin login required to view dashboard telemetry.</span>
+        <Link
+          to="/login"
+          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition"
+        >
+          Sign In
+        </Link>
+      </div>
+    );
   }
 
   if (error && !summary) {
@@ -111,8 +134,8 @@ export const DashboardPage: React.FC = () => {
         />
         <MetricsCard
           title="Average Latency"
-          value={`${summary?.average_latency_ms ?? 0} ms`}
-          subtitle="Sub-millisecond inspection"
+          value={`${Number(summary?.average_latency_ms ?? 0).toFixed(2)} ms`}
+          subtitle="Average inspection time"
           icon={Clock}
           variant="amber"
         />
@@ -152,7 +175,7 @@ export const DashboardPage: React.FC = () => {
             <div className="text-xl font-bold font-mono text-emerald-400 mt-0.5">
               {summary?.model_f1 ? `${(summary.model_f1 * 100).toFixed(1)}%` : 'N/A'}
             </div>
-            <span className="text-[10px] text-slate-500">Multiclass accuracy</span>
+            <span className="text-[10px] text-slate-500">Active model F1 score</span>
           </div>
           <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400">
             <TrendingUp className="w-5 h-5" />
@@ -251,7 +274,7 @@ export const DashboardPage: React.FC = () => {
                     <td className="py-3 max-w-xs truncate text-slate-300" title={log.redacted_prompt}>
                       {log.redacted_prompt}
                     </td>
-                    <td className="py-3 text-slate-400">{log.processing_time_ms} ms</td>
+                    <td className="py-3 text-slate-400">{Number(log.processing_time_ms).toFixed(2)} ms</td>
                     <td className="py-3 text-right text-slate-500 text-[10px]">
                       {new Date(log.created_at).toLocaleTimeString()}
                     </td>

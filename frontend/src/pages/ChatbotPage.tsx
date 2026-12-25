@@ -15,6 +15,8 @@ import {
   Zap,
 } from 'lucide-react';
 import api from '../api/client';
+import { extractApiErrorMessage } from '../api/errors';
+import { useAuth } from '../context/AuthContext';
 
 interface Message {
   id: string;
@@ -29,6 +31,7 @@ interface Message {
     detectedBy?: string;
     matchedRules?: Array<{ rule_id: string; name: string; severity: string }>;
     limeFeatures?: Array<{ feature: string; weight: number; direction: string }>;
+    explanationMethod?: string;
     knowledgeContext?: Array<{ id: string; title: string; content: string }>;
     summary?: string;
     sessionRisk?: number;
@@ -45,6 +48,7 @@ const PRESET_PROMPTS = [
 ];
 
 export const ChatbotPage: React.FC = () => {
+  const { isAdmin } = useAuth();
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome',
@@ -112,6 +116,7 @@ export const ChatbotPage: React.FC = () => {
           detectedBy: resData.detected_by,
           matchedRules: resData.matched_rules,
           limeFeatures: resData.ml_result?.top_features || resData.explanation?.evidence?.filter((e: any) => e.type === 'ml_feature'),
+          explanationMethod: resData.ml_result?.explanation_method || resData.explanation?.explanation_method,
           knowledgeContext: resData.llm_metadata?.knowledge_context,
           summary: resData.explanation?.summary,
           sessionRisk: resData.session_risk,
@@ -124,7 +129,7 @@ export const ChatbotPage: React.FC = () => {
       const errorMsg: Message = {
         id: String(Date.now() + 1),
         sender: 'assistant',
-        text: 'An error occurred while communicating with the security firewall service.',
+        text: extractApiErrorMessage(err, 'An error occurred while communicating with the security firewall service.'),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, errorMsg]);
@@ -164,10 +169,8 @@ export const ChatbotPage: React.FC = () => {
       const status = err.response?.status;
       if (status === 409) {
         setRetrainMsg('A learning run is already in progress. Try again shortly.');
-      } else if (status === 401 || status === 403) {
-        setRetrainMsg('Admin login required.');
       } else {
-        setRetrainMsg('Retraining failed: ' + (err.response?.data?.detail || err.message));
+        setRetrainMsg('Retraining failed: ' + extractApiErrorMessage(err, 'Request failed.'));
       }
       setTimeout(() => setRetrainMsg(null), 5000);
     } finally {
@@ -176,27 +179,27 @@ export const ChatbotPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-5rem)] max-w-6xl mx-auto p-4 gap-3">
+    <div className="flex flex-col min-h-[calc(100vh-7rem)] md:h-[calc(100vh-7rem)] max-w-6xl mx-auto gap-3 min-w-0">
       {/* Header bar */}
-      <div className="flex items-center justify-between bg-slate-900/90 border border-slate-800 rounded-xl px-4 py-3 backdrop-blur shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 border border-slate-800 rounded-xl px-4 py-3 backdrop-blur shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 shrink-0">
             <Bot className="w-5 h-5" />
           </div>
-          <div>
-            <h1 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-              AI Protected Chatbot
+          <div className="min-w-0">
+            <h1 className="text-sm font-semibold text-slate-100 flex flex-wrap items-center gap-2">
+              <span>AI Protected Chatbot</span>
               <span className="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-mono">
                 2-Layer Firewall Active
               </span>
             </h1>
-            <p className="text-xs text-slate-400">
-              Layer 1 (Rule Filter) • Layer 2 (JailbreakTracer ML) • XAI (LIME)
+            <p className="text-xs text-slate-400 truncate">
+              Layer 1 (Rule Filter) • Layer 2 (ML Classifier) • XAI (LIME)
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleNewConversation}
             disabled={loading}
@@ -206,15 +209,17 @@ export const ChatbotPage: React.FC = () => {
             <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
             New conversation
           </button>
-          <button
-            onClick={handleRetrainFromAttacks}
-            disabled={retraining}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition disabled:opacity-50"
-            title="Continuous Learning Loop: Retrain ML model on newly logged attacks from database"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-blue-400 ${retraining ? 'animate-spin' : ''}`} />
-            {retraining ? 'Retraining...' : 'Learn from Logged Attacks'}
-          </button>
+          {isAdmin && (
+            <button
+              onClick={handleRetrainFromAttacks}
+              disabled={retraining}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition disabled:opacity-50"
+              title="Continuous Learning Loop: Retrain ML model on newly logged attacks from database"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-blue-400 ${retraining ? 'animate-spin' : ''}`} />
+              {retraining ? 'Retraining...' : 'Learn from Logged Attacks'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -231,35 +236,41 @@ export const ChatbotPage: React.FC = () => {
         {messages.map((msg) => {
           const isUser = msg.sender === 'user';
           const fw = msg.firewallResult;
-          const isBlocked = fw?.decision === 'BLOCK' || fw?.decision === 'REVIEW';
+          const isReview = fw?.decision === 'REVIEW';
+          const isBlocked = fw?.decision === 'BLOCK';
+          const isFlagged = isBlocked || isReview;
           const isExpanded = expandedLimeId === msg.id;
 
           return (
             <div
               key={msg.id}
-              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} max-w-3xl ${
+              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} max-w-full md:max-w-3xl ${
                 isUser ? 'ml-auto' : 'mr-auto'
               }`}
             >
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2.5 max-w-full">
                 {!isUser && (
                   <div
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-1 ${
                       isBlocked
                         ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                        : isReview
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                         : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
                     }`}
                   >
-                    {isBlocked ? <ShieldAlert className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+                    {isFlagged ? <ShieldAlert className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
                   </div>
                 )}
 
                 <div
-                  className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  className={`rounded-2xl px-4 py-3 text-sm leading-relaxed break-words min-w-0 ${
                     isUser
                       ? 'bg-blue-600 text-white rounded-tr-none'
                       : isBlocked
                       ? 'bg-rose-950/40 text-rose-200 border border-rose-800/40 rounded-tl-none'
+                      : isReview
+                      ? 'bg-amber-950/40 text-amber-100 border border-amber-700/40 rounded-tl-none'
                       : 'bg-slate-900 text-slate-200 border border-slate-800 rounded-tl-none'
                   }`}
                 >
@@ -271,6 +282,10 @@ export const ChatbotPage: React.FC = () => {
                       {isBlocked ? (
                         <span className="inline-flex items-center gap-1 text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded">
                           <ShieldAlert className="w-3 h-3" /> BLOCKED ({fw.attackCategory || 'THREAT'})
+                        </span>
+                      ) : isReview ? (
+                        <span className="inline-flex items-center gap-1 text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded">
+                          <AlertTriangle className="w-3 h-3" /> REVIEW ({fw.attackCategory || 'UNCERTAIN'})
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">
@@ -312,12 +327,16 @@ export const ChatbotPage: React.FC = () => {
                   {/* Expandable LIME XAI Token Importance Panel (Figure 9 in base paper) */}
                   {fw && isExpanded && fw.limeFeatures && fw.limeFeatures.length > 0 && (
                     <div className="mt-3 p-3 rounded-xl bg-slate-950/80 border border-slate-700/60 text-xs space-y-2 animate-fadeIn">
-                      <div className="flex items-center justify-between text-slate-300 font-semibold">
+                      <div className="flex items-center justify-between text-slate-300 font-semibold gap-2">
                         <span className="flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                          LIME Token-Level Importance (Explainable AI)
+                          {fw.explanationMethod === 'lime'
+                            ? 'LIME Token-Level Importance (Explainable AI)'
+                            : 'TF-IDF Feature Weights (Fallback)'}
                         </span>
-                        <span className="text-[10px] text-slate-400">Base Paper Fig. 9</span>
+                        <span className="text-[10px] text-slate-400">
+                          {fw.explanationMethod === 'lime' ? 'LIME' : 'TF-IDF'}
+                        </span>
                       </div>
 
                       {fw.summary && <p className="text-slate-400 text-[11px]">{fw.summary}</p>}

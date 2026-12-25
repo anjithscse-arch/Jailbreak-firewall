@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections import deque
-from typing import Deque, Dict, Tuple
+from collections import OrderedDict, deque
+from typing import Deque, Tuple
 
 from fastapi import HTTPException, Request, status
 
@@ -16,10 +16,11 @@ _MAX_TRACKED_KEYS = 4096
 
 
 class InMemoryRateLimiter:
-    """Sliding-window rate limiter keyed by (bucket, client_ip)."""
+    """Sliding-window rate limiter keyed by (bucket, client_ip) with bounded LRU eviction."""
 
-    def __init__(self) -> None:
-        self._hits: Dict[Tuple[str, str], Deque[float]] = {}
+    def __init__(self, max_tracked_keys: int = _MAX_TRACKED_KEYS) -> None:
+        self._max_tracked_keys = max(1, int(max_tracked_keys))
+        self._hits: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
         self._lock = threading.Lock()
 
     def reset(self) -> None:
@@ -28,7 +29,7 @@ class InMemoryRateLimiter:
             self._hits.clear()
 
     def check(self, bucket: str, client_ip: str, limit: int, window_seconds: int) -> int:
-        """Record a request or raise HTTP 429; returns Retry-After seconds on denial."""
+        """Record a request or return Retry-After seconds on denial."""
         if limit <= 0 or window_seconds <= 0:
             return 0
 
@@ -37,18 +38,22 @@ class InMemoryRateLimiter:
         key = (bucket, client_ip)
 
         with self._lock:
-            # Opportunistic cleanup so memory stays bounded across many distinct IPs.
-            if len(self._hits) > _MAX_TRACKED_KEYS:
-                stale_keys = [
-                    k for k, dq in self._hits.items() if not dq or dq[-1] <= cutoff
-                ]
-                for sk in stale_keys:
-                    self._hits.pop(sk, None)
-
             dq = self._hits.get(key)
             if dq is None:
+                # Purge expired entries first, then enforce hard LRU cap even under active floods.
+                if len(self._hits) >= self._max_tracked_keys:
+                    stale_keys = [
+                        k for k, existing_dq in self._hits.items()
+                        if not existing_dq or existing_dq[-1] <= cutoff
+                    ]
+                    for sk in stale_keys:
+                        self._hits.pop(sk, None)
+                    while len(self._hits) >= self._max_tracked_keys:
+                        self._hits.popitem(last=False)
                 dq = deque()
                 self._hits[key] = dq
+            else:
+                self._hits.move_to_end(key)
 
             while dq and dq[0] <= cutoff:
                 dq.popleft()

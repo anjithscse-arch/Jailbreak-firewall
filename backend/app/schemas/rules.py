@@ -134,7 +134,7 @@ class RuleResponse(BaseModel):
     description: str
     category: str
     pattern_type: str
-    pattern: str
+    pattern: Optional[str] = None
     severity: str
     weight: float
     calibrated_precision: Optional[float] = None

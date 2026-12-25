@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Search,
   Filter,
@@ -8,22 +9,30 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
-  Trash2,
   X,
-  FileText,
 } from 'lucide-react';
 import { logsApi } from '../api/logsApi';
+import { extractApiErrorMessage } from '../api/errors';
+import { useAuth } from '../context/AuthContext';
 import { PromptRecord, LogDetail } from '../types/logs';
 import { DecisionBadge } from '../components/DecisionBadge';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 
+function sanitizeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export const LogsPage: React.FC = () => {
+  const { isAdmin, loading: authLoading } = useAuth();
   const [logs, setLogs] = useState<PromptRecord[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(15);
+  const [exporting, setExporting] = useState(false);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -55,15 +64,21 @@ export const LogsPage: React.FC = () => {
       setTotalCount(res.pagination.total_count);
       setTotalPages(res.pagination.total_pages);
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to retrieve logs.');
+      setError(extractApiErrorMessage(err, 'Failed to retrieve logs.'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!isAdmin) {
+      setLoading(false);
+      setError('Admin login required to view security audit logs.');
+      return;
+    }
     fetchLogs();
-  }, [currentPage, decisionFilter, categoryFilter, layerFilter]);
+  }, [isAdmin, authLoading, currentPage, decisionFilter, categoryFilter, layerFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,8 +91,8 @@ export const LogsPage: React.FC = () => {
     try {
       const detail = await logsApi.getLogDetail(requestId);
       setSelectedLog(detail);
-    } catch (err) {
-      alert('Could not retrieve log details.');
+    } catch (err: any) {
+      alert(extractApiErrorMessage(err, 'Could not retrieve log details.'));
     } finally {
       setLoadingDetail(false);
     }
@@ -89,29 +104,78 @@ export const LogsPage: React.FC = () => {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleExportCSV = () => {
-    if (logs.length === 0) return;
-    const headers = ['RequestID', 'Decision', 'Category', 'RiskScore', 'Layer', 'LatencyMS', 'Timestamp', 'Prompt'];
-    const rows = logs.map((l) => [
-      l.request_id,
-      l.decision,
-      l.attack_category,
-      l.risk_score,
-      l.detected_by,
-      l.processing_time_ms,
-      l.created_at,
-      `"${l.redacted_prompt.replace(/"/g, '""')}"`,
-    ]);
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `firewall_audit_logs_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleExportCSV = async () => {
+    if (!isAdmin) return;
+    setExporting(true);
+    try {
+      const allRows: PromptRecord[] = [];
+      let page = 1;
+      let pages = 1;
+      do {
+        const res = await logsApi.getLogs({
+          page,
+          page_size: 100,
+          decision: decisionFilter || undefined,
+          category: categoryFilter || undefined,
+          detected_by: layerFilter || undefined,
+          search: search.trim() || undefined,
+        });
+        allRows.push(...res.items);
+        pages = res.pagination.total_pages;
+        page += 1;
+      } while (page <= pages);
+
+      if (allRows.length === 0) {
+        alert('No matching audit logs to export.');
+        return;
+      }
+
+      const headers = ['RequestID', 'User', 'Decision', 'Category', 'RiskScore', 'Layer', 'LatencyMS', 'Timestamp', 'Prompt'];
+      const rows = allRows.map((l) => [
+        sanitizeCsvCell(l.request_id),
+        sanitizeCsvCell(l.user_id || 'anonymous'),
+        sanitizeCsvCell(l.decision),
+        sanitizeCsvCell(l.attack_category),
+        sanitizeCsvCell(l.risk_score),
+        sanitizeCsvCell(l.detected_by),
+        sanitizeCsvCell(Number(l.processing_time_ms).toFixed(2)),
+        sanitizeCsvCell(l.created_at),
+        sanitizeCsvCell(l.redacted_prompt),
+      ]);
+      const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `firewall_audit_logs_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(extractApiErrorMessage(err, 'Failed to export CSV logs.'));
+    } finally {
+      setExporting(false);
+    }
   };
+
+  if (authLoading) {
+    return <LoadingSpinner message="Checking session..." />;
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-3">
+        <span>Admin login required to view security audit logs.</span>
+        <Link
+          to="/login"
+          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition"
+        >
+          Sign In
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -126,10 +190,11 @@ export const LogsPage: React.FC = () => {
         </div>
         <button
           onClick={handleExportCSV}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-mono text-slate-200 transition shrink-0"
+          disabled={exporting}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-mono text-slate-200 transition shrink-0 disabled:opacity-50"
         >
           <Download className="w-4 h-4 text-blue-400" />
-          <span>Export CSV</span>
+          <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
         </button>
       </div>
 
@@ -239,6 +304,7 @@ export const LogsPage: React.FC = () => {
             <table className="w-full text-left text-xs font-mono">
               <thead className="bg-slate-950/80 border-b border-slate-800 text-slate-400">
                 <tr>
+                  <th className="p-3.5 font-medium">User</th>
                   <th className="p-3.5 font-medium">Verdict</th>
                   <th className="p-3.5 font-medium">Category</th>
                   <th className="p-3.5 font-medium">Risk</th>
@@ -252,13 +318,14 @@ export const LogsPage: React.FC = () => {
               <tbody className="divide-y divide-slate-800/60 text-slate-300">
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-500 font-mono">
+                    <td colSpan={9} className="py-12 text-center text-slate-500 font-mono">
                       No audit records matching specified filters.
                     </td>
                   </tr>
                 ) : (
                   logs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-800/40 transition">
+                      <td className="p-3.5 text-slate-400 text-[11px]">{log.user_id || 'anonymous'}</td>
                       <td className="p-3.5">
                         <DecisionBadge decision={log.decision} size="sm" />
                       </td>
@@ -282,7 +349,7 @@ export const LogsPage: React.FC = () => {
                       <td className="p-3.5 max-w-sm truncate text-slate-300" title={log.redacted_prompt}>
                         {log.redacted_prompt}
                       </td>
-                      <td className="p-3.5 text-slate-400">{log.processing_time_ms} ms</td>
+                      <td className="p-3.5 text-slate-400">{Number(log.processing_time_ms).toFixed(2)} ms</td>
                       <td className="p-3.5 text-slate-500 text-[11px]">
                         {new Date(log.created_at).toLocaleTimeString()}
                       </td>

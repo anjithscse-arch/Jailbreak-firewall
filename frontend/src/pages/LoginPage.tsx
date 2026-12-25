@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert, Lock, User, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import axios from 'axios';
+import { useAuth } from '../context/AuthContext';
+import { extractApiErrorMessage } from '../api/errors';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const { refreshAuth } = useAuth();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -18,16 +21,13 @@ export const LoginPage: React.FC = () => {
     setError(null);
     try {
       const res = await axios.post('/api/auth/login', { username, password });
-      const { access_token, role } = res.data.data;
+      const { access_token } = res.data.data;
       localStorage.setItem('firewall_auth_token', access_token);
       localStorage.setItem('firewall_user', username);
+      await refreshAuth();
       navigate('/');
     } catch (err: any) {
-      setError(
-        err.response?.data?.error?.message ||
-        err.response?.data?.detail ||
-        'Authentication failed. Please verify credentials.'
-      );
+      setError(extractApiErrorMessage(err, 'Authentication failed. Please verify credentials.'));
     } finally {
       setLoading(false);
     }

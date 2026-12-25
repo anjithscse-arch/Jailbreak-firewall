@@ -8,7 +8,7 @@ from sqlalchemy import desc
 from app.database import get_db
 from app.models.rule import DetectionRule
 from app.models.user import User
-from app.dependencies import get_admin_user
+from app.dependencies import get_admin_user, get_optional_user, is_active_admin
 from app.schemas.rules import (
     RuleCreateRequest,
     RuleUpdateRequest,
@@ -23,6 +23,13 @@ from app.services.rule_engine_service import rule_engine_service
 router = APIRouter(prefix="/api/rules", tags=["Rules"])
 
 
+def _serialize_rule(rule: DetectionRule, include_pattern: bool) -> RuleResponse:
+    resp = RuleResponse.model_validate(rule)
+    if not include_pattern:
+        resp = resp.model_copy(update={"pattern": None})
+    return resp
+
+
 @router.get("", response_model=ApiResponse[List[RuleResponse]], summary="List detection rules")
 async def list_rules(
     category: Optional[str] = None,
@@ -30,8 +37,9 @@ async def list_rules(
     enabled: Optional[bool] = None,
     search: Optional[str] = None,
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
-    """Retrieve detection rules with optional category, severity, and text filters."""
+    """Retrieve detection rules with optional filters (patterns visible to admins only)."""
     query = db.query(DetectionRule)
     if category:
         query = query.filter(DetectionRule.category == category.upper())
@@ -45,7 +53,8 @@ async def list_rules(
         )
 
     rules = query.order_by(DetectionRule.rule_code.asc()).all()
-    return ApiResponse(success=True, data=rules)
+    include_pattern = is_active_admin(current_user)
+    return ApiResponse(success=True, data=[_serialize_rule(r, include_pattern) for r in rules])
 
 
 @router.post("", response_model=ApiResponse[RuleResponse], summary="Create new detection rule")
@@ -86,12 +95,16 @@ async def create_rule(
 
 
 @router.get("/{rule_id}", response_model=ApiResponse[RuleResponse], summary="Get rule details")
-async def get_rule(rule_id: int, db: Session = Depends(get_db)):
-    """Retrieve rule details by ID."""
+async def get_rule(
+    rule_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
+    """Retrieve rule details by ID (patterns visible to admins only)."""
     rule = db.query(DetectionRule).filter(DetectionRule.id == rule_id).first()
     if not rule:
         raise HTTPException(status_code=404, detail=f"Rule with ID '{rule_id}' not found.")
-    return ApiResponse(success=True, data=rule)
+    return ApiResponse(success=True, data=_serialize_rule(rule, is_active_admin(current_user)))
 
 
 @router.put("/{rule_id}", response_model=ApiResponse[RuleResponse], summary="Update detection rule")

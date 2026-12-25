@@ -2,17 +2,15 @@ import React, { useState, useEffect } from 'react';
 import {
   Plus,
   Search,
-  Filter,
-  Sliders,
   Trash2,
   Edit2,
-  CheckCircle,
-  XCircle,
   Play,
   X,
-  AlertCircle,
+  Lock,
 } from 'lucide-react';
 import { rulesApi } from '../api/rulesApi';
+import { extractApiErrorMessage } from '../api/errors';
+import { useAuth } from '../context/AuthContext';
 import { DetectionRule, RuleCreatePayload } from '../types/rules';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
@@ -31,6 +29,7 @@ const INITIAL_RULE_FORM: RuleCreatePayload = {
 };
 
 export const RulesPage: React.FC = () => {
+  const { isAdmin, loading: authLoading } = useAuth();
   const [rules, setRules] = useState<DetectionRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,22 +63,31 @@ export const RulesPage: React.FC = () => {
       });
       setRules(data);
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to load rules.');
+      setError(extractApiErrorMessage(err, 'Failed to load rules.'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (authLoading) return;
+    const timer = window.setTimeout(() => {
+      fetchRules();
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [categoryFilter, severityFilter, search, isAdmin, authLoading]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
     fetchRules();
-  }, [categoryFilter, severityFilter]);
+  };
 
   const handleToggle = async (rule: DetectionRule) => {
     try {
       const updated = await rulesApi.toggleRule(rule.id);
       setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)));
-    } catch (err) {
-      alert('Failed to toggle rule. Ensure you have administrator permissions.');
+    } catch (err: any) {
+      alert(extractApiErrorMessage(err, 'Failed to toggle rule.'));
     }
   };
 
@@ -88,8 +96,8 @@ export const RulesPage: React.FC = () => {
     try {
       await rulesApi.deleteRule(id);
       setRules((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      alert('Failed to delete rule. Ensure you have administrator permissions.');
+    } catch (err: any) {
+      alert(extractApiErrorMessage(err, 'Failed to delete rule.'));
     }
   };
 
@@ -110,7 +118,7 @@ export const RulesPage: React.FC = () => {
       description: rule.description,
       category: rule.category,
       pattern_type: rule.pattern_type,
-      pattern: rule.pattern,
+      pattern: rule.pattern || '',
       severity: rule.severity,
       weight: rule.weight,
       enabled: rule.enabled,
@@ -131,7 +139,7 @@ export const RulesPage: React.FC = () => {
       setShowModal(false);
       fetchRules();
     } catch (err: any) {
-      alert(err.response?.data?.error?.message || 'Failed to save rule.');
+      alert(extractApiErrorMessage(err, 'Failed to save rule.'));
     } finally {
       setSubmitting(false);
     }
@@ -144,12 +152,7 @@ export const RulesPage: React.FC = () => {
       const res = await rulesApi.testPattern(testPrompt, testType, testPattern);
       setTestResult(res);
     } catch (err: any) {
-      const status = err.response?.status;
-      if (status === 401 || status === 403) {
-        alert('Admin login required to test rule patterns.');
-      } else {
-        alert(err.response?.data?.detail || err.response?.data?.error?.message || 'Pattern testing failed.');
-      }
+      alert(extractApiErrorMessage(err, 'Pattern testing failed.'));
     } finally {
       setTesting(false);
     }
@@ -174,97 +177,114 @@ export const RulesPage: React.FC = () => {
             Configure deterministic regex, keyword, and structural pattern filters for sub-millisecond threat interception.
           </p>
         </div>
-        <button
-          onClick={handleOpenCreate}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition font-mono shadow-lg shadow-blue-600/20 shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Detection Rule</span>
-        </button>
+        {isAdmin && (
+          <button
+            onClick={handleOpenCreate}
+            className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition font-mono shadow-lg shadow-blue-600/20 shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Detection Rule</span>
+          </button>
+        )}
       </div>
 
       {/* Real-time Rule Testing Sandbox */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur-sm space-y-4">
-        <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-          <Play className="w-3.5 h-3.5 text-emerald-400" />
-          Ad-Hoc Pattern Testing Sandbox
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="md:col-span-2 space-y-2">
-            <input
-              type="text"
-              value={testPrompt}
-              onChange={(e) => setTestPrompt(e.target.value)}
-              placeholder="Candidate test prompt string..."
-              className="w-full bg-slate-950 border border-slate-800 rounded px-3 py-2 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-500"
-            />
-            <div className="flex gap-2">
-              <select
-                value={testType}
-                onChange={(e) => setTestType(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs font-mono text-slate-300"
-              >
-                <option value="regex">regex</option>
-                <option value="keyword">keyword</option>
-                <option value="phrase">phrase</option>
-              </select>
+      {isAdmin ? (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 md:p-5 backdrop-blur-sm space-y-4">
+          <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <Play className="w-3.5 h-3.5 text-emerald-400" />
+            Ad-Hoc Pattern Testing Sandbox
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="md:col-span-2 space-y-2">
               <input
                 type="text"
-                value={testPattern}
-                onChange={(e) => setTestPattern(e.target.value)}
-                placeholder="Candidate pattern (e.g. (?i)ignore.*instructions)..."
-                className="flex-1 bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-500"
+                value={testPrompt}
+                onChange={(e) => setTestPrompt(e.target.value)}
+                placeholder="Candidate test prompt string..."
+                className="w-full bg-slate-950 border border-slate-800 rounded px-3 py-2 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-500"
               />
-              <button
-                disabled={testing}
-                onClick={handleTestPattern}
-                className="px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white font-mono transition"
-              >
-                {testing ? 'Testing...' : 'Evaluate'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={testType}
+                  onChange={(e) => setTestType(e.target.value)}
+                  className="bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs font-mono text-slate-300"
+                >
+                  <option value="regex">regex</option>
+                  <option value="keyword">keyword</option>
+                  <option value="phrase">phrase</option>
+                </select>
+                <input
+                  type="text"
+                  value={testPattern}
+                  onChange={(e) => setTestPattern(e.target.value)}
+                  placeholder="Candidate pattern (e.g. (?i)ignore.*instructions)..."
+                  className="flex-1 min-w-[160px] bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-500"
+                />
+                <button
+                  disabled={testing}
+                  onClick={handleTestPattern}
+                  className="px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white font-mono transition"
+                >
+                  {testing ? 'Testing...' : 'Evaluate'}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 flex flex-col justify-center text-xs font-mono">
+              {testResult ? (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-400">Verdict:</span>
+                    <span
+                      className={`font-bold ${
+                        testResult.matched ? 'text-rose-400' : 'text-emerald-400'
+                      }`}
+                    >
+                      {testResult.matched ? 'TRIGGERED / MATCH' : 'PASSED / NO MATCH'}
+                    </span>
+                  </div>
+                  {testResult.matched_text && (
+                    <div className="text-[11px] text-slate-400 truncate">
+                      Span: <span className="text-rose-300 font-semibold">"{testResult.matched_text}"</span>
+                    </div>
+                  )}
+                  <div className="text-[10px] text-slate-500">
+                    Execution Latency: {testResult.latency_ms} ms
+                  </div>
+                </div>
+              ) : (
+                <span className="text-slate-500 text-center italic">Run pattern evaluation above.</span>
+              )}
             </div>
           </div>
-
-          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 flex flex-col justify-center text-xs font-mono">
-            {testResult ? (
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-400">Verdict:</span>
-                  <span
-                    className={`font-bold ${
-                      testResult.matched ? 'text-rose-400' : 'text-emerald-400'
-                    }`}
-                  >
-                    {testResult.matched ? 'TRIGGERED / MATCH' : 'PASSED / NO MATCH'}
-                  </span>
-                </div>
-                {testResult.matched_text && (
-                  <div className="text-[11px] text-slate-400 truncate">
-                    Span: <span className="text-rose-300 font-semibold">"{testResult.matched_text}"</span>
-                  </div>
-                )}
-                <div className="text-[10px] text-slate-500">
-                  Execution Latency: {testResult.latency_ms} ms
-                </div>
-              </div>
-            ) : (
-              <span className="text-slate-500 text-center italic">Run pattern evaluation above.</span>
-            )}
-          </div>
         </div>
-      </div>
+      ) : (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs font-mono text-amber-200 flex items-center gap-2">
+          <Lock className="w-4 h-4 shrink-0 text-amber-300" />
+          <span>Admin login required to view rule patterns, edit rules, or run the pattern tester.</span>
+        </div>
+      )}
 
       {/* Rules Table Filter */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search rules by code or name..."
-            className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-4 py-2 text-xs font-mono text-slate-100 placeholder-slate-600 focus:outline-none focus:border-blue-500"
-          />
+      <form onSubmit={handleSearchSubmit} className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1 flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search rules by code or name..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-4 py-2 text-xs font-mono text-slate-100 placeholder-slate-600 focus:outline-none focus:border-blue-500"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono text-slate-200 shrink-0"
+          >
+            Search
+          </button>
         </div>
 
         <select
@@ -295,7 +315,7 @@ export const RulesPage: React.FC = () => {
           <option value="MEDIUM">MEDIUM</option>
           <option value="LOW">LOW</option>
         </select>
-      </div>
+      </form>
 
       {loading ? (
         <LoadingSpinner message="Loading rule catalogue..." />
@@ -314,31 +334,50 @@ export const RulesPage: React.FC = () => {
                   <th className="p-3.5 font-medium">Category</th>
                   <th className="p-3.5 font-medium">Type</th>
                   <th className="p-3.5 font-medium">Severity</th>
-                  <th className="p-3.5 font-medium text-right">Actions</th>
+                  {isAdmin && <th className="p-3.5 font-medium text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-slate-300">
                 {rules.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-800/40 transition">
                     <td className="p-3.5">
-                      <button
-                        onClick={() => handleToggle(r)}
-                        className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase transition ${
-                          r.enabled
-                            ? 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'
-                            : 'bg-slate-800 text-slate-500 hover:bg-slate-700'
-                        }`}
-                      >
-                        {r.enabled ? 'Enabled' : 'Disabled'}
-                      </button>
+                      {isAdmin ? (
+                        <button
+                          onClick={() => handleToggle(r)}
+                          className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase transition ${
+                            r.enabled
+                              ? 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'
+                              : 'bg-slate-800 text-slate-500 hover:bg-slate-700'
+                          }`}
+                        >
+                          {r.enabled ? 'Enabled' : 'Disabled'}
+                        </button>
+                      ) : (
+                        <span
+                          className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase inline-block ${
+                            r.enabled
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-slate-800 text-slate-500'
+                          }`}
+                        >
+                          {r.enabled ? 'Enabled' : 'Disabled'}
+                        </span>
+                      )}
                     </td>
                     <td className="p-3.5 font-bold text-slate-200">{r.rule_code}</td>
                     <td className="p-3.5 max-w-sm">
                       <div className="font-semibold text-slate-200">{r.name}</div>
                       <div className="text-[11px] text-slate-400 truncate mt-0.5">{r.description}</div>
-                      <div className="text-[10px] text-slate-500 font-mono truncate mt-1 bg-slate-950 p-1 rounded border border-slate-800">
-                        {r.pattern}
-                      </div>
+                      {r.pattern !== null ? (
+                        <div className="text-[10px] text-slate-500 font-mono truncate mt-1 bg-slate-950 p-1 rounded border border-slate-800">
+                          {r.pattern}
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1 text-[10px] text-slate-500 font-mono mt-1 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>Hidden (admin only)</span>
+                        </div>
+                      )}
                     </td>
                     <td className="p-3.5 font-semibold text-slate-300">
                       {r.category.replace(/_/g, ' ')}
@@ -353,24 +392,26 @@ export const RulesPage: React.FC = () => {
                         {r.severity} ({r.weight.toFixed(1)})
                       </span>
                     </td>
-                    <td className="p-3.5 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => handleOpenEdit(r)}
-                          title="Edit Rule"
-                          className="p-1 rounded hover:bg-blue-600/20 text-slate-400 hover:text-blue-400 transition"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(r.id)}
-                          title="Delete Rule"
-                          className="p-1 rounded hover:bg-rose-600/20 text-slate-400 hover:text-rose-400 transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    {isAdmin && (
+                      <td className="p-3.5 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleOpenEdit(r)}
+                            title="Edit Rule"
+                            className="p-1 rounded hover:bg-blue-600/20 text-slate-400 hover:text-blue-400 transition"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(r.id)}
+                            title="Delete Rule"
+                            className="p-1 rounded hover:bg-rose-600/20 text-slate-400 hover:text-rose-400 transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

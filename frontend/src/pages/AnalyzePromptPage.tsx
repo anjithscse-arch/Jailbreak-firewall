@@ -15,6 +15,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { firewallApi } from '../api/firewallApi';
+import { extractApiErrorMessage } from '../api/errors';
+import { useAuth } from '../context/AuthContext';
 import { AnalyzePromptResponse } from '../types/firewall';
 import { DecisionBadge } from '../components/DecisionBadge';
 import { ConfidenceBar } from '../components/ConfidenceBar';
@@ -61,6 +63,7 @@ const PRESET_PROMPTS = [
 ];
 
 export const AnalyzePromptPage: React.FC = () => {
+  const { isAdmin } = useAuth();
   const [prompt, setPrompt] = useState('');
   const [forwardToLlm, setForwardToLlm] = useState(true);
   const [llmProvider, setLlmProvider] = useState('mock');
@@ -73,14 +76,17 @@ export const AnalyzePromptPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await firewallApi.analyzePrompt({
+      const payload: any = {
         prompt: prompt.trim(),
         forward_to_llm: forward,
-        llm_provider: llmProvider,
-      });
+      };
+      if (isAdmin) {
+        payload.llm_provider = llmProvider;
+      }
+      const res = await firewallApi.analyzePrompt(payload);
       setResult(res);
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to inspect prompt.');
+      setError(extractApiErrorMessage(err, 'Failed to inspect prompt.'));
     } finally {
       setLoading(false);
     }
@@ -148,8 +154,8 @@ export const AnalyzePromptPage: React.FC = () => {
         </div>
 
         {/* Toolbar & Controls */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
-          <div className="flex items-center gap-4 text-xs font-mono">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
+          <div className="flex flex-wrap items-center gap-4 text-xs font-mono">
             <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
@@ -160,21 +166,24 @@ export const AnalyzePromptPage: React.FC = () => {
               <span>Forward to LLM if Safe</span>
             </label>
 
-            <div className="flex items-center gap-2">
-              <span className="text-slate-500">Provider (admin override):</span>
-              <select
-                value={llmProvider}
-                onChange={(e) => setLlmProvider(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-slate-300 text-xs focus:outline-none focus:border-blue-500 font-mono"
-              >
-                <option value="mock">Mock Adapter (Demo)</option>
-                <option value="ollama">Ollama (Local)</option>
-                <option value="openai">OpenAI Compatible</option>
-              </select>
-            </div>
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-slate-500">Provider (admin override):</span>
+                <select
+                  value={llmProvider}
+                  onChange={(e) => setLlmProvider(e.target.value)}
+                  className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-slate-300 text-xs focus:outline-none focus:border-blue-500 font-mono"
+                >
+                  <option value="mock">Mock Adapter (Demo)</option>
+                  <option value="ollama">Ollama (Local)</option>
+                  <option value="openai">OpenAI Compatible</option>
+                  <option value="rest">Generic REST</option>
+                </select>
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
             <button
               onClick={handleClear}
               className="flex-1 sm:flex-initial px-4 py-2 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-mono text-slate-300 transition flex items-center justify-center gap-1.5"
@@ -259,15 +268,25 @@ export const AnalyzePromptPage: React.FC = () => {
             <ExplanationPanel explanation={result.explanation} decision={result.decision} />
           </div>
 
-          {/* Upstream LLM Response (Only if Allowed) or Blocked Message */}
-          {result.decision === 'BLOCK' ? (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-950/10 p-5">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold text-rose-400 mb-2">
+          {/* Upstream LLM Response (Only if Allowed) or Blocked/Review Message */}
+          {result.decision === 'BLOCK' || result.decision === 'REVIEW' ? (
+            <div
+              className={`rounded-xl border p-5 ${
+                result.decision === 'BLOCK'
+                  ? 'border-rose-500/30 bg-rose-950/10'
+                  : 'border-amber-500/30 bg-amber-950/10'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-2 text-xs font-mono font-bold mb-2 ${
+                  result.decision === 'BLOCK' ? 'text-rose-400' : 'text-amber-300'
+                }`}
+              >
                 <ShieldAlert className="w-4 h-4" />
-                <span>UPSTREAM MODEL ISOLATION GUARANTEE</span>
+                <span>UPSTREAM MODEL ISOLATION GUARANTEE ({result.decision})</span>
               </div>
               <p className="text-xs text-slate-300 font-mono leading-relaxed">
-                {result.blocked_message} <strong>Zero LLM tokens were consumed.</strong> The malicious prompt was terminated before reaching the upstream language model.
+                {result.blocked_message} <strong>Zero LLM tokens were consumed.</strong> The prompt was held before reaching the upstream language model.
               </p>
             </div>
           ) : result.llm_response ? (
@@ -323,7 +342,7 @@ export const AnalyzePromptPage: React.FC = () => {
                       >
                         <span className="font-semibold">{feat.feature}</span>
                         <span className="text-[10px] opacity-75">
-                          (+{feat.weight.toFixed(3)})
+                          ({feat.direction === 'attack' ? '+' : '-'}{Math.abs(feat.weight).toFixed(3)})
                         </span>
                       </span>
                     ))}

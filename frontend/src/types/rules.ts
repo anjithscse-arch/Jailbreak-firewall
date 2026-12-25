@@ -5,7 +5,7 @@ export interface DetectionRule {
   description: string;
   category: string;
   pattern_type: 'keyword' | 'phrase' | 'regex' | 'structural' | 'obfuscation' | 'template' | 'unicode';
-  pattern: string;
+  pattern: string | null;
   severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   weight: number;
   enabled: boolean;

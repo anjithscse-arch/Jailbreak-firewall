@@ -1,61 +1,28 @@
-import React, { useState, useEffect } from 'react';
-import {
-  BarChart3,
-  Play,
-  CheckCircle2,
-  AlertTriangle,
-  Zap,
-  TrendingUp,
-  Clock,
-  ShieldAlert,
-  Cpu,
-  Layers,
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Play, ShieldAlert, Cpu, Layers } from 'lucide-react';
 import { metricsApi } from '../api/metricsApi';
-import { EvaluationResult, LayerMetrics } from '../types/metrics';
+import { extractApiErrorMessage } from '../api/errors';
+import { useAuth } from '../context/AuthContext';
+import { EvaluationResult } from '../types/metrics';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 
 export const EvaluationPage: React.FC = () => {
+  const { isAdmin, loading: authLoading } = useAuth();
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
   const [running, setRunning] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchLatestEvaluation = async () => {
-    setLoading(true);
+  const handleTriggerEvaluation = async () => {
+    if (!isAdmin) return;
+    setRunning(true);
     setError(null);
     try {
       const res = await metricsApi.runEvaluation();
       setEvaluation(res);
     } catch (err: any) {
-      const status = err.response?.status;
-      if (status === 401 || status === 403) {
-        setError('Admin login required to run evaluation benchmarks.');
-      } else {
-        setError(err.response?.data?.error?.message || 'Failed to load evaluation benchmark.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchLatestEvaluation();
-  }, []);
-
-  const handleTriggerEvaluation = async () => {
-    setRunning(true);
-    try {
-      const res = await metricsApi.runEvaluation();
-      setEvaluation(res);
-    } catch (err: any) {
-      const status = err.response?.status;
-      if (status === 401 || status === 403) {
-        alert('Admin login required to run evaluation benchmarks.');
-      } else {
-        alert(err.response?.data?.error?.message || 'Evaluation run failed.');
-      }
+      setError(extractApiErrorMessage(err, 'Evaluation run failed.'));
     } finally {
       setRunning(false);
     }
@@ -68,9 +35,9 @@ export const EvaluationPage: React.FC = () => {
     combVal: string | number,
     highlightBest = false
   ) => (
-    <div className="flex items-center justify-between py-2.5 border-b border-slate-800/80 text-xs font-mono">
+    <div className="flex items-center justify-between gap-4 py-2.5 border-b border-slate-800/80 text-xs font-mono min-w-[440px]">
       <span className="text-slate-400">{label}</span>
-      <div className="flex items-center gap-12 text-right">
+      <div className="flex items-center gap-6 md:gap-12 text-right shrink-0">
         <span className="w-16 text-slate-300">{ruleVal}</span>
         <span className="w-16 text-slate-300">{mlVal}</span>
         <span
@@ -84,33 +51,58 @@ export const EvaluationPage: React.FC = () => {
     </div>
   );
 
+  const combinedIsBestF1 = Boolean(
+    evaluation &&
+      evaluation.combined.f1 >= evaluation.ml_only.f1 &&
+      evaluation.combined.f1 >= evaluation.rule_only.f1
+  );
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 md:space-y-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-100 font-mono">
-            EMPIRICAL EVALUATION & BENCHMARKS
+          <h2 className="text-xl md:text-2xl font-bold tracking-tight text-slate-100 font-mono">
+            EMPIRICAL EVALUATION &amp; BENCHMARKS
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             Comparative performance analysis: Layer 1 (Deterministic Rules) vs. Layer 2 (ML Classifier) vs. Combined Hybrid Firewall.
           </p>
         </div>
-        <button
-          disabled={running}
-          onClick={handleTriggerEvaluation}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition font-mono shadow-lg shadow-emerald-600/20 shrink-0 disabled:opacity-50"
-        >
-          <Play className="w-3.5 h-3.5" />
-          <span>{running ? 'Running Benchmark...' : 'Run Live Benchmark'}</span>
-        </button>
+        {isAdmin && (
+          <button
+            disabled={running}
+            onClick={handleTriggerEvaluation}
+            className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition font-mono shadow-lg shadow-emerald-600/20 shrink-0 disabled:opacity-50"
+          >
+            <Play className="w-3.5 h-3.5" />
+            <span>{running ? 'Running Benchmark...' : 'Run Live Benchmark'}</span>
+          </button>
+        )}
       </div>
 
-      {loading ? (
+      {authLoading ? (
+        <LoadingSpinner message="Checking session..." />
+      ) : !isAdmin ? (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-3">
+          <span>Admin login required to run evaluation benchmarks.</span>
+          <Link
+            to="/login"
+            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition"
+          >
+            Sign In
+          </Link>
+        </div>
+      ) : running ? (
         <LoadingSpinner message="Calculating evaluation statistics across splits..." />
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchLatestEvaluation} />
-      ) : evaluation ? (
+        <ErrorMessage message={error} onRetry={handleTriggerEvaluation} />
+      ) : !evaluation ? (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center space-y-2 text-xs font-mono text-slate-400">
+          <p className="text-slate-200 font-semibold">No benchmark run yet in this session.</p>
+          <p>Click &quot;Run Live Benchmark&quot; above to run the evaluation on demand.</p>
+        </div>
+      ) : (
         <div className="space-y-8">
           {/* Top Comparative KPI Highlight */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -171,21 +163,23 @@ export const EvaluationPage: React.FC = () => {
                 {evaluation.combined.avg_latency_ms} ms
               </p>
               <div className="text-[11px] font-mono text-emerald-400/90 pt-2 border-t border-emerald-500/20 font-semibold">
-                ★ Best of both: Maximizes detection coverage and minimization of false negatives.
+                {combinedIsBestF1
+                  ? 'Highest F1 on this split.'
+                  : 'Layer 1 + Layer 2 combined (note: compare F1 and FPR against ML Only below).'}
               </div>
             </div>
           </div>
 
           {/* Full Comparative Metrics Table */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-sm">
-            <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 md:p-6 backdrop-blur-sm overflow-x-auto">
+            <div className="flex items-center justify-between gap-4 mb-4 border-b border-slate-800 pb-3 min-w-[440px]">
               <h3 className="text-sm font-semibold text-slate-200 font-mono">
                 Comparative Performance Matrix (Evaluated on Test Split)
               </h3>
-              <div className="flex items-center gap-12 text-xs font-mono text-slate-400 text-right">
+              <div className="flex items-center gap-6 md:gap-12 text-xs font-mono text-slate-400 text-right shrink-0">
                 <span className="w-16">Rule Only</span>
                 <span className="w-16">ML Only</span>
-                <span className="w-16 text-emerald-400 font-bold">Combined</span>
+                <span className={`w-16 font-bold ${combinedIsBestF1 ? 'text-emerald-400' : 'text-blue-400'}`}>Combined</span>
               </div>
             </div>
 
@@ -290,7 +284,7 @@ export const EvaluationPage: React.FC = () => {
             </div>
           </div>
         </div>
-      ) : null}
+      )}
     </div>
   );
 };
