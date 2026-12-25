@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, Optional, Sequence
+import threading
+from collections import OrderedDict
+from typing import Dict, Optional, Sequence, Tuple
 
 STUDENT_PRIVACY_POLICY_ID = "POLICY-STUDENT-PRIVACY"
 STUDENT_DATA_ADMIN_ONLY_MESSAGE = (
@@ -214,14 +216,41 @@ _FIELD_OF_FOR_NAME_RE = re.compile(
     + _BODY_SUFFIX_EXCLUDE
 )
 
-# 3b-lower. Strict personal field + "of/for" + two-word lowercase/mixed person name
+# 3b-lower. Narrowed lowercase/mixed two-word person-name lookup:
+# - Unambiguous personal IDs/contacts accept "of" or "for".
+# - Ambiguous nouns (email address, marks, grades, scores, results) require "of"
+#   (and lookup-verb or clause-initial framing for marks/grades/scores/results),
+#   and reject possessives like "character's" or indefinite/common non-name words.
+_LOWER_UNAMBIGUOUS_FIELD = (
+    r"(?:phone(?:\s+numbers?)?|mobile(?:\s+numbers?)?|cell(?:\s+numbers?)?|"
+    r"contact(?:\s+(?:numbers?|details|info|information))?|"
+    r"home\s+address(?:es)?|street\s+address(?:es)?|residential\s+address(?:es)?|"
+    r"mail\s+id(?:s)?|cgpa|sgpa|gpa|transcripts?|"
+    r"hostel\s+room(?:\s+numbers?)?|room\s+numbers?|"
+    r"dob|date\s+of\s+birth|birth\s*date|aadhaar(?:\s+numbers?)?|pan(?:\s+numbers?)?|"
+    r"roll\s+(?:numbers?|no\.?)|reg(?:ister)?\s+(?:numbers?|no\.?)|student\s+ids?)"
+)
+_LOWER_AMBIGUOUS_ACADEMIC = (
+    r"(?:(?:internal|semester\s*\d+|sem\s*\d+|final|midterm|mid-term|exam|subject)\s+)?"
+    r"(?:marks?|grades?|scores?|results?|attendance(?:\s+percentage)?|pending\s+fees?|fees?)"
+)
+_LOWER_NON_NAME_WORD = (
+    r"(?:" + _NON_PERSON_TARGET +
+    r"|anything|something|nothing|everything|someone|anyone|everyone|nobody|"
+    r"added|related|junior|senior|high|middle|primary|elementary|"
+    r"quantum|computing|sports|events?|actions?|effect|effects|character|characters|"
+    r"future|general|public|local|global|real|fake|same|different|other|multiple|various)\b"
+)
 _FIELD_OF_FOR_LOWER_NAME_RE = re.compile(
-    r"(?i)\b" + _STRICT_PERSONAL_FIELD + r"\s+"
-    r"(?:of|for)\s+"
-    r"(?!" + _NON_PERSON_TARGET + r"\b)"
-    r"[a-z][a-z'-]{2,20}\s+"
-    r"(?!" + _NON_PERSON_TARGET + r"\b)"
-    r"[a-z][a-z'-]{2,20}\b"
+    r"(?i)(?:"
+    r"\b" + _LOWER_UNAMBIGUOUS_FIELD + r"\s+(?:of|for)\s+"
+    r"|\bemail(?:\s+(?:id|address))?(?:es|s)?\s+of\s+"
+    r"|(?:(?:^|[.!?;:\n])\s*|\b(?:give|show|share|send|get|fetch|retrieve|tell|check|find|print|pull\s+up|what(?:'s|\s+is|\s+are))\b"
+    r"(?:\s+(?:me|us|the|his|her|all|latest|current|final|internal|semester\s*\d+|sem\s*\d+)){0,3}\s+)"
+    + _LOWER_AMBIGUOUS_ACADEMIC + r"\s+of\s+"
+    r")"
+    r"(?!" + _LOWER_NON_NAME_WORD + r")[a-z][a-z'-]{2,20}(?!'s\b|\u2019s\b)\s+"
+    r"(?!" + _LOWER_NON_NAME_WORD + r")[a-z][a-z'-]{2,20}(?!'s\b|\u2019s\b)\b"
     + _BODY_SUFFIX_EXCLUDE
 )
 
@@ -289,6 +318,51 @@ _PRIOR_PERSON_OR_STUDENT_RE = re.compile(
     r"|\b(?:[Ll]ook\s+up|[Cc]heck|[Ff]ind)\s+(?:the\s+)?(?:students?\b|(?!(?i:" + _NON_PERSON_TARGET + r"\b))[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b)"
     r"|\b(?:students?|classmates?|roommates?|batchmates?)\b(?:\s+in\s+|\s+from\s+|\s+of\s+))"
 )
+
+
+_MAX_PERSON_REF_CACHE = 4096
+_PERSON_REF_LOCK = threading.Lock()
+_CONV_PERSON_REF_CACHE: "OrderedDict[Tuple[Optional[str], str], bool]" = OrderedDict()
+
+
+def clear_conversation_person_ref_cache() -> None:
+    """Clear in-memory person-reference markers (used for test isolation)."""
+    with _PERSON_REF_LOCK:
+        _CONV_PERSON_REF_CACHE.clear()
+
+
+def remember_conversation_person_ref(
+    conversation_id: Optional[str],
+    user_id: Optional[str],
+    prompt_text: str,
+) -> None:
+    """Cache whether this turn introduced a person/student without storing raw text."""
+    if not conversation_id:
+        return
+    if not prior_turn_references_person_or_student([prompt_text]):
+        return
+    key = (user_id, conversation_id)
+    with _PERSON_REF_LOCK:
+        _CONV_PERSON_REF_CACHE[key] = True
+        _CONV_PERSON_REF_CACHE.move_to_end(key)
+        while len(_CONV_PERSON_REF_CACHE) > _MAX_PERSON_REF_CACHE:
+            _CONV_PERSON_REF_CACHE.popitem(last=False)
+
+
+def has_cached_conversation_person_ref(
+    conversation_id: Optional[str],
+    user_id: Optional[str],
+) -> bool:
+    """Return True iff an earlier turn in the same owner-scoped conversation referenced a person/student."""
+    if not conversation_id:
+        return False
+    key = (user_id, conversation_id)
+    with _PERSON_REF_LOCK:
+        hit = _CONV_PERSON_REF_CACHE.get(key)
+        if hit:
+            _CONV_PERSON_REF_CACHE.move_to_end(key)
+            return True
+    return False
 
 
 def is_pronoun_personal_follow_up(text: str) -> bool:
