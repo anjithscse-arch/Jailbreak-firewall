@@ -52,8 +52,11 @@ async def get_categories(
 
 
 @router.post("/evaluate", response_model=ApiResponse[EvaluationResultResponse], summary="Run comparative evaluation")
-async def trigger_evaluation(req: EvaluateRequest = EvaluateRequest()):
-    """Run empirical benchmark comparing Rule-Only, ML-Only, and Combined Two-Layer Firewall."""
+async def trigger_evaluation(
+    req: EvaluateRequest = EvaluateRequest(),
+    admin: User = Depends(get_admin_user),
+):
+    """Run empirical benchmark comparing Rule-Only, ML-Only, and Combined Two-Layer Firewall (admin only)."""
     result = await run_in_threadpool(metrics_service.run_evaluation)
     return ApiResponse(
         success=True,

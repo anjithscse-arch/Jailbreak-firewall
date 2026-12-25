@@ -143,8 +143,13 @@ export const RulesPage: React.FC = () => {
     try {
       const res = await rulesApi.testPattern(testPrompt, testType, testPattern);
       setTestResult(res);
-    } catch (err) {
-      alert('Pattern testing failed.');
+    } catch (err: any) {
+      const status = err.response?.status;
+      if (status === 401 || status === 403) {
+        alert('Admin login required to test rule patterns.');
+      } else {
+        alert(err.response?.data?.detail || err.response?.data?.error?.message || 'Pattern testing failed.');
+      }
     } finally {
       setTesting(false);
     }

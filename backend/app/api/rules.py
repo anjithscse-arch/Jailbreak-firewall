@@ -155,12 +155,21 @@ async def toggle_rule(
 
 
 @router.post("/test", response_model=ApiResponse[RuleTestResponse], summary="Test rule pattern")
-async def test_rule_pattern(req: RuleTestRequest):
-    """Evaluate candidate pattern against a test prompt without saving."""
-    res = rule_engine_service.test_pattern(
-        prompt=req.prompt,
-        pattern_type=req.pattern_type,
-        pattern=req.pattern,
-        case_sensitive=req.case_sensitive,
-    )
+async def test_rule_pattern(
+    req: RuleTestRequest,
+    admin: User = Depends(get_admin_user),
+):
+    """Evaluate candidate pattern against a test prompt without saving (admin only)."""
+    try:
+        res = rule_engine_service.test_pattern(
+            prompt=req.prompt,
+            pattern_type=req.pattern_type,
+            pattern=req.pattern,
+            case_sensitive=req.case_sensitive,
+        )
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Pattern evaluation timed out (possible catastrophic backtracking).",
+        ) from exc
     return ApiResponse(success=True, data=RuleTestResponse(**res))

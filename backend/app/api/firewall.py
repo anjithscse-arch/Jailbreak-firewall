@@ -4,6 +4,7 @@ import time
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from app.core.rate_limit import rate_limit
 from app.database import get_db
 from app.dependencies import get_optional_user
 from app.models.user import User
@@ -19,7 +20,12 @@ from app.services.firewall_service import firewall_service
 router = APIRouter(prefix="/api/firewall", tags=["Firewall"])
 
 
-@router.post("/analyze", response_model=AnalyzePromptResponse, summary="Analyze prompt security")
+@router.post(
+    "/analyze",
+    response_model=AnalyzePromptResponse,
+    summary="Analyze prompt security",
+    dependencies=[Depends(rate_limit("analyze", "RATE_LIMIT_ANALYZE_MAX"))],
+)
 async def analyze_prompt(
     request: AnalyzePromptRequest,
     db: Session = Depends(get_db),
@@ -33,7 +39,12 @@ async def analyze_prompt(
     )
 
 
-@router.post("/analyze-batch", response_model=BatchAnalyzeResponse, summary="Batch prompt security inspection")
+@router.post(
+    "/analyze-batch",
+    response_model=BatchAnalyzeResponse,
+    summary="Batch prompt security inspection",
+    dependencies=[Depends(rate_limit("analyze_batch", "RATE_LIMIT_BATCH_MAX"))],
+)
 async def analyze_prompt_batch(
     request: BatchAnalyzeRequest,
     db: Session = Depends(get_db),

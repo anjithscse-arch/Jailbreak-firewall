@@ -161,7 +161,7 @@ export const AnalyzePromptPage: React.FC = () => {
             </label>
 
             <div className="flex items-center gap-2">
-              <span className="text-slate-500">Provider:</span>
+              <span className="text-slate-500">Provider (admin override):</span>
               <select
                 value={llmProvider}
                 onChange={(e) => setLlmProvider(e.target.value)}

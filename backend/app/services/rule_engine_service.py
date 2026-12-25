@@ -121,7 +121,8 @@ class RuleEngineService:
             dummy_rule,
             original_text=prompt,
             normalized_text=preprocessed["normalized_text"],
-            metadata=preprocessed
+            metadata=preprocessed,
+            raise_on_timeout=True,
         )
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 

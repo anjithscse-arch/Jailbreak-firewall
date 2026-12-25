@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
+from app.core.rate_limit import rate_limit
 from app.core.security import verify_password, create_access_token
 from app.dependencies import get_current_user
 from app.schemas.auth import LoginRequest, TokenResponse, UserResponse
@@ -13,7 +14,12 @@ from app.config import settings
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
-@router.post("/login", response_model=ApiResponse[TokenResponse], summary="Admin login")
+@router.post(
+    "/login",
+    response_model=ApiResponse[TokenResponse],
+    summary="Admin login",
+    dependencies=[Depends(rate_limit("login", "RATE_LIMIT_LOGIN_MAX"))],
+)
 async def login(req: LoginRequest, db: Session = Depends(get_db)):
     """Authenticate administrator and return JWT bearer token."""
     user = db.query(User).filter(User.username == req.username).first()

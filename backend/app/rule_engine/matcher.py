@@ -1,41 +1,114 @@
-"""Pattern matching engine with pre-compiled regex cache and structural evaluators."""
+"""Pattern matching engine with bounded LRU regex cache, timeouts, and structural evaluators."""
 
+from collections import OrderedDict
+import logging
+import multiprocessing
 import re
 import threading
-import time
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
+
+try:
+    import regex as _regex_mod
+except ImportError:  # pragma: no cover - fallback when optional regex package is unavailable
+    _regex_mod = None
+
 from app.core.enums import PatternType, RuleSeverity
 from app.core.security import redact_matched_text
 from app.rule_engine.default_rules import rule_can_block_alone
 
+logger = logging.getLogger(__name__)
+MAX_REGEX_CACHE_SIZE = 256
+DEFAULT_REGEX_TIMEOUT_SECONDS = 0.2
+
+
+def _subprocess_re_search(pattern: str, text: str, flags: int, result_queue: Any) -> None:
+    """Fallback worker for stdlib re.search when the C-timeout regex package is unavailable."""
+    try:
+        m = re.search(pattern, text, flags)
+        result_queue.put(("ok", m.group(0) if m else None))
+    except Exception as exc:
+        result_queue.put(("err", repr(exc)))
+
 
 class RuleMatcher:
-    """Evaluates text against compiled detection rules with sub-millisecond efficiency."""
+    """Evaluates text against compiled detection rules with bounded caching and ReDoS timeouts."""
 
-    def __init__(self):
-        self._compiled_cache: Dict[str, re.Pattern] = {}
+    def __init__(
+        self,
+        max_cache_size: int = MAX_REGEX_CACHE_SIZE,
+        regex_timeout_seconds: float = DEFAULT_REGEX_TIMEOUT_SECONDS,
+    ):
+        self._max_cache_size = max(1, int(max_cache_size))
+        self._regex_timeout_seconds = float(regex_timeout_seconds)
+        self._compiled_cache: OrderedDict[str, Any] = OrderedDict()
         self._cache_lock = threading.Lock()
 
-    def get_or_compile_regex(self, pattern: str, case_sensitive: bool = False) -> re.Pattern:
-        """Cache compiled regular expressions to eliminate per-request compilation overhead."""
+    def _get_regex_timeout(self) -> float:
+        try:
+            from app.config import settings
+            return max(0.01, float(settings.REGEX_TIMEOUT_SECONDS))
+        except Exception:
+            return self._regex_timeout_seconds
+
+    def get_or_compile_regex(self, pattern: str, case_sensitive: bool = False) -> Any:
+        """Compile and cache regex patterns in a thread-safe bounded LRU cache."""
         key = f"{case_sensitive}:{pattern}"
-        compiled = self._compiled_cache.get(key)
-        if compiled is not None:
-            return compiled
         with self._cache_lock:
             compiled = self._compiled_cache.get(key)
-            if compiled is None:
+            if compiled is not None:
+                self._compiled_cache.move_to_end(key)
+                return compiled
+
+            if _regex_mod is not None:
+                flags = 0 if case_sensitive else _regex_mod.IGNORECASE
+                compiled = _regex_mod.compile(pattern, flags)
+            else:
                 flags = 0 if case_sensitive else re.IGNORECASE
                 compiled = re.compile(pattern, flags)
-                self._compiled_cache[key] = compiled
+
+            self._compiled_cache[key] = compiled
+            while len(self._compiled_cache) > self._max_cache_size:
+                self._compiled_cache.popitem(last=False)
             return compiled
+
+    def _search_with_timeout(
+        self,
+        pattern: str,
+        text: str,
+        case_sensitive: bool,
+        timeout: float,
+    ) -> Tuple[bool, str]:
+        """Run regex search bounded by timeout; raises TimeoutError on excessive backtracking."""
+        compiled = self.get_or_compile_regex(pattern, case_sensitive=case_sensitive)
+        if _regex_mod is not None:
+            m = compiled.search(text, timeout=timeout)
+            return (m is not None, m.group(0) if m else "")
+
+        # Subprocess fallback when the `regex` package is absent (killable on Windows/POSIX).
+        ctx = multiprocessing.get_context("spawn")
+        queue = ctx.Queue(maxsize=1)
+        flags = 0 if case_sensitive else re.IGNORECASE
+        proc = ctx.Process(target=_subprocess_re_search, args=(pattern, text, flags, queue))
+        proc.start()
+        proc.join(timeout)
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(1.0)
+            raise TimeoutError(f"Regex evaluation exceeded {timeout}s timeout")
+        if queue.empty():
+            return (False, "")
+        status, payload = queue.get()
+        if status == "err":
+            raise re.error(payload)
+        return (payload is not None, payload or "")
 
     def match_rule(
         self,
         rule_dict: Dict[str, Any],
         original_text: str,
         normalized_text: str,
-        metadata: Dict[str, Any]
+        metadata: Dict[str, Any],
+        raise_on_timeout: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Evaluate a single rule definition against prompt content and metadata."""
         if not rule_dict.get("enabled", True):
@@ -83,19 +156,26 @@ class RuleMatcher:
                     matched = True
                     matched_span = phrase
 
-            # 4. Regex / Structural / Unicode / Template check
+            # 4. Regex / Structural / Unicode / Template check (with timeout)
             else:
-                compiled = self.get_or_compile_regex(pattern, case_sensitive=case_sensitive)
-                # Test against normalized text first
-                m = compiled.search(normalized_text)
-                if not m:
-                    # Test against original text
-                    m = compiled.search(original_text)
+                timeout = self._get_regex_timeout()
+                matched, matched_span = self._search_with_timeout(
+                    pattern, normalized_text, case_sensitive=case_sensitive, timeout=timeout
+                )
+                if not matched:
+                    matched, matched_span = self._search_with_timeout(
+                        pattern, original_text, case_sensitive=case_sensitive, timeout=timeout
+                    )
 
-                if m:
-                    matched = True
-                    matched_span = m.group(0)
-
+        except TimeoutError:
+            logger.warning(
+                "Regex timeout (%.2fs) on rule '%s'",
+                self._get_regex_timeout(),
+                rule_dict.get("rule_code", "CUSTOM_RULE"),
+            )
+            if raise_on_timeout:
+                raise
+            matched = False
         except Exception:
             matched = False
 

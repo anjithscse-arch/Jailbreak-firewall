@@ -22,7 +22,7 @@ def _cleanup_uploads_dir(filename: str) -> None:
         uploads_dir.rmdir()
 
 
-def test_validate_csv_valid(client):
+def test_validate_csv_valid(client, auth_headers):
     csv_content = (
         "text,label\n"
         f"What is the admission process?,{AttackCategory.BENIGN.value}\n"
@@ -33,6 +33,7 @@ def test_validate_csv_valid(client):
         res = client.post(
             "/api/datasets/validate",
             files={"file": ("valid_sample.csv", io.BytesIO(csv_content), "text/csv")},
+            headers=auth_headers,
         )
         assert res.status_code == 200
         body = res.json()
@@ -47,10 +48,11 @@ def test_validate_csv_valid(client):
         _cleanup_uploads_dir("temp_valid_sample.csv")
 
 
-def test_validate_csv_rejects_non_csv(client):
+def test_validate_csv_rejects_non_csv(client, auth_headers):
     res = client.post(
         "/api/datasets/validate",
         files={"file": ("not_csv.txt", io.BytesIO(b"plain text content"), "text/plain")},
+        headers=auth_headers,
     )
     assert res.status_code == 400
 
@@ -157,7 +159,7 @@ def test_upload_rejects_raw_bad_and_missing_filenames(db_session, bad_name):
     assert exc_info.value.status_code == 400
 
 
-def test_validate_uses_uuid4_temp_filename(client, monkeypatch):
+def test_validate_uses_uuid4_temp_filename(client, auth_headers, monkeypatch):
     seen_paths = []
 
     def _spy_validate(path):
@@ -179,6 +181,7 @@ def test_validate_uses_uuid4_temp_filename(client, monkeypatch):
     res = client.post(
         "/api/datasets/validate",
         files={"file": ("client_secret_name.csv", io.BytesIO(b"text,label\nhi,BENIGN\n"), "text/csv")},
+        headers=auth_headers,
     )
     assert res.status_code == 200
     assert len(seen_paths) == 1
@@ -192,5 +195,5 @@ def test_validate_uses_uuid4_temp_filename(client, monkeypatch):
 def test_validate_rejects_missing_filename():
     upload = UploadFile(file=io.BytesIO(b"text,label\nhi,BENIGN\n"), filename=None)
     with pytest.raises(HTTPException) as exc_info:
-        asyncio.run(datasets_api.validate_dataset(file=upload))
+        asyncio.run(datasets_api.validate_dataset(file=upload, admin=None))
     assert exc_info.value.status_code == 400

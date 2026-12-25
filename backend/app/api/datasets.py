@@ -1,10 +1,9 @@
 """Datasets management API router."""
 
-import shutil
 import uuid
 from pathlib import Path
 from typing import List, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -15,6 +14,30 @@ from app.schemas.common import ApiResponse
 from app.services.dataset_service import dataset_service
 
 router = APIRouter(prefix="/api/datasets", tags=["Datasets"])
+
+_UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MiB chunks
+
+
+async def _save_upload_with_limit(upload: UploadFile, target_path: Path, max_bytes: int) -> None:
+    """Stream upload to target_path enforcing max_bytes; remove partial file on overflow or error."""
+    total = 0
+    try:
+        with open(target_path, "wb") as buffer:
+            while True:
+                chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"Uploaded file exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.",
+                    )
+                buffer.write(chunk)
+    except Exception:
+        if target_path.exists():
+            target_path.unlink(missing_ok=True)
+        raise
 
 
 @router.get("", summary="List prompt datasets")
@@ -58,8 +81,7 @@ async def upload_dataset(
     uploads_dir.mkdir(parents=True, exist_ok=True)
     target_path = uploads_dir / filename
 
-    with open(target_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    await _save_upload_with_limit(file, target_path, settings.MAX_UPLOAD_BYTES)
 
     # Validate structure
     val_report = dataset_service.validate_csv(target_path)
@@ -86,8 +108,11 @@ async def upload_dataset(
 
 
 @router.post("/validate", summary="Validate local or uploaded CSV dataset")
-async def validate_dataset(file: UploadFile = File(...)):
-    """Dry-run validation of a dataset file without persisting."""
+async def validate_dataset(
+    file: UploadFile = File(...),
+    admin: User = Depends(get_admin_user),
+):
+    """Dry-run validation of a dataset file without persisting (admin only)."""
     if not file.filename or not file.filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="File must be a CSV.")
 
@@ -95,8 +120,7 @@ async def validate_dataset(file: UploadFile = File(...)):
     uploads_dir.mkdir(parents=True, exist_ok=True)
     temp_path = uploads_dir / f"temp_{uuid.uuid4().hex}.csv"
 
-    with open(temp_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    await _save_upload_with_limit(file, temp_path, settings.MAX_UPLOAD_BYTES)
 
     try:
         report = dataset_service.validate_csv(temp_path)

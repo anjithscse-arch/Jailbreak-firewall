@@ -63,10 +63,22 @@ class Settings(BaseSettings):
     # Constraints & Audit Controls
     MAX_PROMPT_LENGTH: int = 10000
     MAX_BATCH_SIZE: int = 50
+    MAX_CHAT_MESSAGES: int = 50
+    MAX_UPLOAD_BYTES: int = 25 * 1024 * 1024  # 25 MB
+    REGEX_CACHE_SIZE: int = 256
+    REGEX_TIMEOUT_SECONDS: float = 0.2
     LOG_FULL_PROMPTS: bool = False
     BACKUP_DIR: str = "backups"
     BACKUP_KEEP: int = 14
     LOG_RETENTION_DAYS: int = 0  # 0 disables pruning
+
+    # In-memory sliding-window rate limits (single-process only)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_LOGIN_MAX: int = 10
+    RATE_LIMIT_ANALYZE_MAX: int = 120
+    RATE_LIMIT_BATCH_MAX: int = 30
+    RATE_LIMIT_CHAT_MAX: int = 120
 
     # CORS
     CORS_ORIGINS: Union[str, List[str]] = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://localhost:80"

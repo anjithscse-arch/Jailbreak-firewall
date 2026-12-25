@@ -5,6 +5,7 @@ import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from app.core.rate_limit import rate_limit
 from app.database import get_db
 from app.dependencies import get_optional_user
 from app.models.user import User
@@ -14,7 +15,12 @@ from app.services.firewall_service import firewall_service
 router = APIRouter(prefix="/api/llm", tags=["LLM Gateway"])
 
 
-@router.post("/chat", response_model=ChatResponse, summary="Secure chat with LLM")
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+    summary="Secure chat with LLM",
+    dependencies=[Depends(rate_limit("chat", "RATE_LIMIT_CHAT_MAX"))],
+)
 async def chat_gateway(
     request: ChatRequest,
     db: Session = Depends(get_db),

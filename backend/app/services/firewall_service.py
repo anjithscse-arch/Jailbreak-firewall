@@ -322,8 +322,13 @@ class FirewallService:
         llm_called = False
 
         if decision == FirewallDecision.ALLOW.value and request.forward_to_llm:
-            target_provider = request.llm_provider or settings.LLM_PROVIDER
-            target_model = request.llm_model
+            # Only verified active administrators may override the server LLM provider or model.
+            if is_verified_admin:
+                target_provider = request.llm_provider or settings.LLM_PROVIDER
+                target_model = request.llm_model
+            else:
+                target_provider = settings.LLM_PROVIDER
+                target_model = None
 
             # Query Knowledge Database for grounded context
             knowledge_docs = knowledge_service.retrieve_context(request.prompt)

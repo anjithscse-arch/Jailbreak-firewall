@@ -104,11 +104,11 @@ class BatchAnalyzeResponse(BaseModel):
 
 class ChatMessage(BaseModel):
     role: str
-    content: str
+    content: str = Field(..., max_length=10000)
 
 
 class ChatRequest(BaseModel):
-    messages: List[ChatMessage] = Field(..., min_length=1)
+    messages: List[ChatMessage] = Field(..., min_length=1, max_length=50)
     provider: Optional[str] = None
     model: Optional[str] = None
     temperature: Optional[float] = 0.2

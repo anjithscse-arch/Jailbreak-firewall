@@ -60,9 +60,9 @@ class RuleResponse(BaseModel):
 
 
 class RuleTestRequest(BaseModel):
-    prompt: str = Field(..., min_length=1)
+    prompt: str = Field(..., min_length=1, max_length=10000)
     pattern_type: str
-    pattern: str
+    pattern: str = Field(..., min_length=1, max_length=1000)
     case_sensitive: bool = False
 
 

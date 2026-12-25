@@ -29,7 +29,12 @@ export const EvaluationPage: React.FC = () => {
       const res = await metricsApi.runEvaluation();
       setEvaluation(res);
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to load evaluation benchmark.');
+      const status = err.response?.status;
+      if (status === 401 || status === 403) {
+        setError('Admin login required to run evaluation benchmarks.');
+      } else {
+        setError(err.response?.data?.error?.message || 'Failed to load evaluation benchmark.');
+      }
     } finally {
       setLoading(false);
     }
@@ -45,7 +50,12 @@ export const EvaluationPage: React.FC = () => {
       const res = await metricsApi.runEvaluation();
       setEvaluation(res);
     } catch (err: any) {
-      alert(err.response?.data?.error?.message || 'Evaluation run failed.');
+      const status = err.response?.status;
+      if (status === 401 || status === 403) {
+        alert('Admin login required to run evaluation benchmarks.');
+      } else {
+        alert(err.response?.data?.error?.message || 'Evaluation run failed.');
+      }
     } finally {
       setRunning(false);
     }
