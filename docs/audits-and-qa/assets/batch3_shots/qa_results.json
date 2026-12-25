@@ -1,0 +1,224 @@
+{
+  "checks": {
+    "lo_sidebar_guest_signin": true,
+    "lo_header_active_live": true,
+    "lo_chat_hides_learn": true,
+    "lo_dashboard_requires_admin": true,
+    "lo_logs_requires_admin": true,
+    "lo_analyze_hides_provider": true,
+    "lo_rules_hides_patterns": true,
+    "lo_rules_hides_admin_controls": true,
+    "f13_rule_search": {
+      "total_rows": 28,
+      "dex_rows": 1,
+      "dex_contains_code": true,
+      "zero_rows": 0,
+      "ok": true
+    },
+    "lo_evaluation_requires_admin": true,
+    "lo_settings_live_display": true,
+    "mobile_drawer_toggle": true,
+    "viewer_role_shown": true,
+    "viewer_rules_hides_patterns_and_admin": true,
+    "viewer_dashboard_requires_admin": true,
+    "viewer_analyze_hides_provider": true,
+    "viewer_chat_hides_learn": true,
+    "viewer_chat_privacy_block": true,
+    "admin_dashboard_labels": true,
+    "admin_analyze_shows_provider_and_rest": true,
+    "admin_rules_shows_patterns": false,
+    "admin_rules_tester_works": true,
+    "admin_rules_crud": {
+      "created": true,
+      "deleted": true
+    },
+    "admin_eval_idle_no_autopost": true,
+    "admin_eval_button_runs": true,
+    "admin_eval_responses": [
+      {
+        "status": 200,
+        "url": "http://127.0.0.1:5173/api/metrics/evaluate"
+      }
+    ],
+    "admin_logs_user_and_csv": {
+      "has_user_col": true,
+      "csv_header_has_user": true,
+      "csv_row_count": 42,
+      "multi_page_exported": true,
+      "sum_formula_neutralized": true,
+      "plus_formula_neutralized": true
+    },
+    "admin_chat_shows_learn": true,
+    "admin_chat_allow_and_block": true
+  },
+  "overflow_checks": [
+    {
+      "label": "lo_desktop_chat",
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "ok": true
+    },
+    {
+      "label": "lo_desktop_dashboard",
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "ok": true
+    },
+    {
+      "label": "lo_desktop_logs",
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "ok": true
+    },
+    {
+      "label": "lo_desktop_analyze",
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "ok": true
+    },
+    {
+      "label": "lo_desktop_rules",
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "ok": true
+    },
+    {
+      "label": "lo_desktop_evaluation",
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "ok": true
+    },
+    {
+      "label": "lo_desktop_settings",
+      "scrollWidth": 1280,
+      "innerWidth": 1280,
+      "bodyScrollWidth": 1280,
+      "ok": true
+    },
+    {
+      "label": "lo_mobile_chat",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "lo_mobile_dashboard",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "lo_mobile_analyze",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "lo_mobile_logs",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "lo_mobile_rules",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "lo_mobile_evaluation",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "lo_mobile_settings",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "admin_mobile_chat",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "admin_mobile_dashboard",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "admin_mobile_analyze",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "admin_mobile_logs",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "admin_mobile_rules",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "admin_mobile_evaluation",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    },
+    {
+      "label": "admin_mobile_settings",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "bodyScrollWidth": 390,
+      "ok": true
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "eval_auto_posts": [],
+  "screenshots": [
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\lo_rules.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\mobile_chat.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\mobile_rules.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\mobile_drawer.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\viewer_rules.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_dashboard.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_rules.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_evaluation_idle.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_evaluation_result.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_logs.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_settings.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_mobile_dashboard.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_mobile_logs.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_mobile_evaluation.png",
+    "c:\\Users\\Anjith S\\Desktop\\PI_fireWall\\handoff_report\\batch3_shots\\admin_mobile_settings.png"
+  ],
+  "backend_log_tail": "27.0.0.1:59180 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59181 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59187 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59188 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59189 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59190 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59192 - \"GET /api/logs?page=1&page_size=15 HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59198 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59199 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59200 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59201 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59203 - \"GET /api/rules HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59211 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59212 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59213 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59214 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59223 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59222 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59224 - \"GET /api/auth/me HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59225 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59226 - \"GET /api/health/components HTTP/1.1\" 200 OK\nINFO:     127.0.0.1:59227 - \"GET /api/health/components HTTP/1.1\" 200 OK\n"
+}

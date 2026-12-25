@@ -51,7 +51,7 @@ A local-first, academic security gateway placed between users and Large Language
 
 ## 2. Repository Structure
 
-See [MD files/PROJECT_STRUCTURE.md](MD%20files/PROJECT_STRUCTURE.md) for the historical team folder breakdown.
+See [docs/README.md](docs/README.md) for the classified documentation index and [docs/architecture-and-design/PROJECT_STRUCTURE.md](docs/architecture-and-design/PROJECT_STRUCTURE.md) for the historical team folder breakdown.
 
 ```text
 PI_fireWall/
@@ -66,8 +66,7 @@ PI_fireWall/
 │   ├── migrations/           # Alembic migrations (head: 0003_model_registry)
 │   └── reports/              # frozen JSON/Markdown evaluation reports
 ├── frontend/                 # React 18 + TypeScript + Vite + Tailwind dashboard
-├── docs/                     # architecture, API, database runbook, deployment, progress docs
-├── MD files/                 # historical design docs (including PROJECT_STRUCTURE.md)
+├── docs/                     # categorized documentation (see docs/README.md)
 ├── Anjith_Rule_Engine/       # archived team module submission folder
 ├── Anusree_ML_Classifier/    # archived team module submission folder
 ├── Asna_Backend/             # archived team module submission folder
@@ -234,7 +233,7 @@ python -m venv .venv
 
 - Backend API: `http://127.0.0.1:8000`
 - Swagger UI: `http://127.0.0.1:8000/api/docs`
-- SQLite operations, backups, and health checks: see [docs/DATABASE_RUNBOOK.md](docs/DATABASE_RUNBOOK.md).
+- SQLite operations, backups, and health checks: see [docs/guides-and-operations/DATABASE_RUNBOOK.md](docs/guides-and-operations/DATABASE_RUNBOOK.md).
 
 ### 3. Frontend Setup (separate terminal)
 

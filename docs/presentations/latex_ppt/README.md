@@ -1,6 +1,6 @@
 # Overleaf LaTeX Beamer PPT — Phase II Interim Evaluation – 1
 
-Upload `main.tex` and `references.bib` (or the packaged zip `docs/Overleaf_Phase2_Interim1_PPT.zip`) directly to Overleaf with **pdfLaTeX** enabled.
+Upload `main.tex` and `references.bib` (or the packaged zip `docs/presentations/Overleaf_Phase2_Interim1_PPT.zip`) directly to Overleaf with **pdfLaTeX** enabled.
 
 ## What Was Fixed & Aligned from the Uploaded Template
 1. **Strictly Kept Template Theme & Structure**: Uses `\documentclass{beamer}`, `\usetheme{Madrid}`, standard TeXLive packages, the exact 8 section headers (`Introduction`, `Literature Review`, `Methodology`, `Implementation`, `Results`, `Conclusion`, `Future Scope`, `References`), and your exact team/college/guide metadata.
