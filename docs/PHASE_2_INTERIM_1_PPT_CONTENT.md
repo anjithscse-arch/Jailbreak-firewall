@@ -425,7 +425,7 @@ gantt
 
 > [!IMPORTANT]
 > **Contributor Graph Advisory for Team Presentation**:  
-> In `git log`, all 24 commits currently show author `Anjith <anjith1615@gmail.com>` because consolidated code drops were pushed from one integration workstation. If evaluators inspect the GitHub *Insights -> Contributors* tab individually, we recommend:
+> In `git log`, all 24 commits currently show author `Anjith (<email redacted>)` because consolidated code drops were pushed from one integration workstation. If evaluators inspect the GitHub *Insights -> Contributors* tab individually, we recommend:
 > 1. Explaining transparently during Q&A that modules were developed in dedicated team folders (`Anjith_Rule_Engine/`, `Anusree_ML_Classifier/`, `Asna_Backend/`, `Aswathy_Frontend/`) and merged on the integration machine, **AND/OR**
 > 2. Having Anusree, Asna, and Aswathy push verified module PRs/commits (e.g., UI screenshot assets, doc updates, test logs) from their own GitHub accounts before evaluation day!
 
