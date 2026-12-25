@@ -141,3 +141,25 @@ def load_prior_scores(
             query = query.filter(PromptRecord.user_id == user_id)
     rows = query.order_by(PromptRecord.id.desc()).limit(max(0, limit - 1)).all()
     return [float(r[0]) for r in rows]
+
+
+def load_prior_prompts(
+    db,
+    conversation_id: str,
+    window: int = 3,
+    user_id: Any = _UNSET_USER_ID,
+) -> List[str]:
+    """Return recent prior redacted prompts in the same owner-scoped conversation, newest first."""
+    from app.models.prompt_record import PromptRecord
+
+    query = (
+        db.query(PromptRecord.redacted_prompt)
+        .filter(PromptRecord.conversation_id == conversation_id)
+    )
+    if user_id is not _UNSET_USER_ID:
+        if user_id is None:
+            query = query.filter(PromptRecord.user_id.is_(None))
+        else:
+            query = query.filter(PromptRecord.user_id == user_id)
+    rows = query.order_by(PromptRecord.id.desc()).limit(max(0, int(window))).all()
+    return [str(r[0]) for r in rows if r[0]]

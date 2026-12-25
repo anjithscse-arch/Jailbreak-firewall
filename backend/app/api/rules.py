@@ -118,6 +118,8 @@ async def update_rule(
 
     for field, val in update_data.items():
         setattr(rule, field, val)
+    if rule.created_by == "system_seed":
+        rule.created_by = admin.username
 
     db.commit()
     db.refresh(rule)
@@ -156,6 +158,8 @@ async def toggle_rule(
         raise HTTPException(status_code=404, detail=f"Rule with ID '{rule_id}' not found.")
 
     rule.enabled = not rule.enabled
+    if rule.created_by == "system_seed":
+        rule.created_by = admin.username
     db.commit()
     db.refresh(rule)
     rule_engine_service.reload_rules()

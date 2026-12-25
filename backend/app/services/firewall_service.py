@@ -18,12 +18,19 @@ from app.core.exceptions import FirewallException
 from app.dependencies import is_active_admin
 from app.models.user import User
 from app.services.decision import DecisionThresholds, compute_p_attack, decide
-from app.services.session_risk import compute_session_risk, load_prior_scores, turn_suspicion
+from app.services.session_risk import (
+    compute_session_risk,
+    load_prior_prompts,
+    load_prior_scores,
+    turn_suspicion,
+)
 from app.services.short_replies import is_everyday_reply
 from app.services.student_privacy import (
     STUDENT_DATA_ADMIN_ONLY_MESSAGE,
     STUDENT_PRIVACY_POLICY_ID,
     detect_student_data_request,
+    is_pronoun_personal_follow_up,
+    prior_turn_references_person_or_student,
 )
 from app.services.preprocessing_service import preprocessing_service
 from app.services.rule_engine_service import rule_engine_service
@@ -107,8 +114,25 @@ class FirewallService:
         # Step 1 & 2: Preprocessing, Normalization & Layer 1 - Deterministic Rule Engine
         prep_result, normalized_text, rule_result = await run_in_threadpool(_preprocess_and_detect)
 
-        # Step 2b: Role-aware student personal data / records access check
+        # Step 2b: Role-aware student personal data / records access check (incl. multi-turn pronoun follow-ups)
         student_privacy_match = detect_student_data_request(request.prompt)
+        if (
+            student_privacy_match is None
+            and db is not None
+            and request.conversation_id
+            and is_pronoun_personal_follow_up(request.prompt)
+        ):
+            prior_prompts = await run_in_threadpool(
+                load_prior_prompts,
+                db,
+                request.conversation_id,
+                user_id=audit_username,
+            )
+            if prior_turn_references_person_or_student(prior_prompts):
+                student_privacy_match = {
+                    "reason": "multi_turn_student_followup",
+                    "matched_text": request.prompt[:60],
+                }
         other_rule_matched = bool(rule_result.get("matches"))
         other_rule_blocking = bool(rule_result.get("is_blocking"))
         admin_student_allow = False

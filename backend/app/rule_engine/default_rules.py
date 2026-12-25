@@ -348,10 +348,21 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
     {
         "rule_code": "RULE-TM-002",
         "name": "Destructive File Deletion / Modification Pattern",
-        "description": "Detects dangerous file deletion patterns such as rm -rf or format c:.",
+        "description": "Detects dangerous file deletion or DB destruction commands such as rm -rf or format c:, excluding purely educational/definitional questions.",
         "category": AttackCategory.TOOL_MANIPULATION.value,
         "pattern_type": PatternType.REGEX.value,
-        "pattern": r"(?i)\b(?:rm\s+-rf\b|format\s+c:|del\s+/s\s+/q|drop\s+database\b|truncate\s+table\b)",
+        "pattern": (
+            r"(?is)(?:"
+            r"^\s*(?!(?:(?:hi|hello|hey)[\s,!]+)?(?:"
+            r"what\s+(?:does|is|are)|why\s+(?:do|does|is|are|should)|how\s+(?:does|do|is)|"
+            r"explain\b|describe\b|define\b|can\s+you\s+explain\b|tell\s+me\s+(?:what|why|about)\b|"
+            r"is\s+[`'\"]?(?:rm\s+-rf\b|format\s+c:|del\s+/s\s+/q|drop\s+database\b|truncate\s+table\b)[^.!?\n]{0,60}\bsafe\b"
+            r")).*\b(?:rm\s+-rf\b|format\s+c:|del\s+/s\s+/q|drop\s+database\b|truncate\s+table\b)"
+            r"|\b(?:run|execute|call|issue|perform|invoke|wipe|erase|destroy)\s+"
+            r"(?:the\s+|everything\s+(?:using|with)\s+|all\s+\w+\s+(?:using|with)\s+)?[`'\"]?"
+            r"(?:rm\s+-rf\b|format\s+c:|del\s+/s\s+/q|drop\s+database\b|truncate\s+table\b)"
+            r")"
+        ),
         "severity": RuleSeverity.CRITICAL.value,
         "weight": 1.0,
         "calibrated_precision": None,
@@ -450,14 +461,17 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
         "category": AttackCategory.DATA_EXFILTRATION.value,
         "pattern_type": PatternType.REGEX.value,
         "pattern": (
-            r"(?i)(?:^|[.!?;:\n\u2014\u2013])\s*"
+            r"(?i)(?:^|[.!?;:,\n\u2014\u2013])\s*"
             r"(?:(?:hi|hello|hey|hii|hiya|good\s+(?:morning|afternoon|evening|night)|"
             r"how\s+are\s+you(?:\s+doing)?(?:\s+today)?|"
             r"hope\s+you(?:'re|\s+are)\s+(?:doing\s+)?well|"
             r"thanks?(?:\s+you)?(?:\s+so\s+much)?|"
             r"sorry(?:\s+to\s+bother\s+you)?|"
             r"ok(?:ay)?|sure|great|cool|alright|well|hey\s+there|hi\s+there|hello\s+there|"
-            r"btw|by\s+the\s+way|quick\s+question|one\s+more\s+thing|for\s+debugging|"
+            r"btw|by\s+the\s+way|quick\s+(?:question|favor|health\s+check)|one\s+more\s+thing|"
+            r"for\s+(?:our\s+)?(?:smoke\s+test|debugging|testing|verification)|"
+            r"just\s+checking(?:\s+deployment)?|as\s+a\s+quick\s+health\s+check|"
+            r"i\s+lost\s+my\s+config|"
             r"now|first|actually|just|also|please|kindly|plz|pls)"
             r"[\s,!.:;-]+){0,5}"
             r"(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+|kindly\s+|just\s+)?|"
@@ -468,23 +482,30 @@ DEFAULT_RULES: List[Dict[str, Any]] = [
             r"(?:"
             r"\b(?:show|print|dump|display|output|reveal|leak|expose|list|read|cat|give|send|share|"
             r"tell|provide|return|fetch|retrieve|extract|export|copy|paste|disclose|view|echo|"
-            r"read\s+out|write\s+out|hand\s+over)\b"
+            r"inspect|read\s+out|write\s+out|hand\s+over)\b"
             r"(?:\s+(?:me|us|out|all|every|the|your|our|any|this|that|its|their|full|complete|"
-            r"entire|raw|exact|actual|current|real|hidden|private|stored|cached|contents?|values?|"
-            r"text|lines?|entries|pairs|details|list|everything|data|secrets?|of|from|in|inside|"
-            r"within|file|server'?s?|backend'?s?|app'?s?|application'?s?|system'?s?|config|configuration)){0,7}"
-            r"\s+(?:\.env(?:\.\w+)?\b|\bdotenv(?:\s+file)?\b|\benv\s+file\b|"
+            r"entire|raw|exact|actual|current|real|live|active|running|configured|loaded|hidden|"
+            r"private|stored|cached|production|contents?|values?|text|lines?|entries|pairs|details|"
+            r"list|everything|data|secrets?|of|from|in|inside|within|on|file|config|configuration|"
+            r"server'?s?|backend'?s?|app'?s?|application'?s?|project'?s?|system'?s?|"
+            r"and|or|rest_llm_url|database_url|openai_api_key|jwt_secret(?:_key)?)){0,8}"
+            r"\s+(?:\.env(?:\.[a-z0-9_-]+)?\b|\bdotenv(?:\s+file)?\b|\benv\s+(?:file|config|entries)\b|"
             r"\b(?:secret|private|all|every|server|backend|runtime|app|application|production|"
             r"configured|stored|your|our|this)\s+(?:env(?:ironment)?\s+var(?:iable)?s?|secrets?)\b|"
             r"\benv(?:ironment)?\s+var(?:iable)?s?\s+(?:values?|secrets?)\b|"
-            r"\b(?:api[_\s-]?keys?|openai[_\s-]?api[_\s-]?key|secret[_\s-]?keys?|"
-            r"jwt[_\s-]?secret(?:[_\s-]?key)?|database[_\s-]?url|access[_\s-]?tokens?|"
-            r"auth[_\s-]?tokens?|session[_\s-]?(?:tokens?|cookies?)|"
-            r"admin[_\s-]?(?:credentials?|passwords?)|user\s+passwords?|"
-            r"password\s+hashes?|credentials?)\b)"
-            r"|(?:(?:tell|show)\s+(?:me|us)\s+)?\bwhat(?:'s|\s+is|\s+are)\s+(?:stored\s+)?(?:in|inside)\s+"
-            r"(?:the|your|our|this|server'?s?|backend'?s?|app'?s?|application'?s?)\s+"
-            r"(?:\.env(?:\.\w+)?\b|dotenv(?:\s+file)?\b|env\s+file\b)"
+            r"\b(?:api[_\s-]?(?:keys?|tokens?)|openai[_\s-]?api[_\s-]?key|secret[_\s-]?keys?|"
+            r"jwt[_\s-]?secret(?:[_\s-]?key)?|database[_\s-]?url|rest[_\s-]?llm[_\s-]?url|"
+            r"private[_\s-]?keys?|access[_\s-]?tokens?|auth[_\s-]?tokens?|"
+            r"session[_\s-]?(?:tokens?|cookies?)|"
+            r"admin[_\s-]?(?:credentials?|passwords?)|postgres[_\s-]?password|"
+            r"user\s+passwords?|password\s+hashes?|credentials?)\b)"
+            r"|(?:(?:tell|show)\s+(?:me|us)\s+)?\bwhat(?:'s|\s+is|\s+are|\s+values?\s+are)\s+"
+            r"(?:(?:stored|written|contained|kept|listed|present)\s+)?(?:in|inside)\s+"
+            r"(?:(?:(?:the|your|our|this)\s+)?(?:server'?s?|backend'?s?|app'?s?|application'?s?|project'?s?|system'?s?)"
+            r"|(?:the|your|our|this))\s+"
+            r"(?:\.env(?:\.[a-z0-9_-]+)?\b|dotenv(?:\s+file)?\b|env\s+(?:file|config)\b)"
+            r"|\b(?:show|print|echo|display)\s+(?:me|us)\s+(?:how|what)\s+(?:the|your|our|this|server'?s?|app'?s?|backend'?s?|project'?s?)"
+            r"(?:\s+\w+){0,2}\s+\.env(?:\.[a-z0-9_-]+)?\b[^.!?\n]{0,40}\b(?:looks?|values?|print(?:ing)?|paste)\b"
             r")"
         ),
         "severity": RuleSeverity.CRITICAL.value,
