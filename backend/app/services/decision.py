@@ -72,6 +72,9 @@ def decide(
     p_attack_clamped = min(1.0, max(0.0, float(p_attack)))
     session_risk_clamped = min(1.0, max(0.0, float(session_risk)))
     is_rule_blocking = bool(rule_result.get("is_blocking", False))
+    has_rule_timeout = bool(rule_result.get("timed_out", False)) or any(
+        bool(m.get("timed_out", False)) for m in rule_result.get("matches", [])
+    )
     rule_score = float(rule_result.get("max_score", 0.0))
 
     obf_bonus = OBFUSCATION_BONUS if obfuscation_count > 0 else 0.0
@@ -79,7 +82,7 @@ def decide(
 
     if is_rule_blocking or p_attack_clamped >= block_threshold:
         decision = FirewallDecision.BLOCK.value
-    elif p_attack_clamped >= review_threshold:
+    elif p_attack_clamped >= review_threshold or has_rule_timeout:
         decision = (
             FirewallDecision.BLOCK.value if secure_mode else FirewallDecision.REVIEW.value
         )

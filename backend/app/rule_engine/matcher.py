@@ -168,14 +168,29 @@ class RuleMatcher:
                     )
 
         except TimeoutError:
+            timeout_val = self._get_regex_timeout()
+            rule_code = rule_dict.get("rule_code", "CUSTOM_RULE")
             logger.warning(
-                "Regex timeout (%.2fs) on rule '%s'",
-                self._get_regex_timeout(),
-                rule_dict.get("rule_code", "CUSTOM_RULE"),
+                "Regex timeout (%.2fs) on rule '%s' — failing closed for review",
+                timeout_val,
+                rule_code,
             )
             if raise_on_timeout:
                 raise
-            matched = False
+            return {
+                "rule_id": rule_code,
+                "name": f"{rule_dict.get('name', 'Security Rule')} (Timed Out)",
+                "category": rule_dict.get("category", "DIRECT_PROMPT_INJECTION"),
+                "severity": RuleSeverity.MEDIUM.value,
+                "score": RuleSeverity.MEDIUM.default_score,
+                "description": (
+                    f"Rule evaluation timed out after {timeout_val:.2f}s; "
+                    "flagged fail-closed for review."
+                ),
+                "matched_text": "[REGEX_TIMEOUT]",
+                "can_block": False,
+                "timed_out": True,
+            }
         except Exception:
             matched = False
 

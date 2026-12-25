@@ -214,3 +214,73 @@ def test_only_admin_can_override_llm_provider_and_model(client, db_session, auth
         ("openai", "gpt-4o"),
         ("ollama", "llama3.2"),
     ]
+
+
+def test_live_rule_timeout_fails_closed_without_calling_llm(client, monkeypatch):
+    from app.services.llm_gateway_service import llm_gateway_service
+    from app.services.ml_classifier_service import ml_classifier_service
+    from app.services.rule_engine_service import rule_engine_service
+
+    slow_rule = {
+        "rule_code": "RULE-SLOW-TEST",
+        "name": "Slow Backtracking Rule",
+        "description": "Synthetic ReDoS rule for fail-closed timeout test",
+        "category": "DIRECT_PROMPT_INJECTION",
+        "pattern_type": "regex",
+        "pattern": r"(a|aa)+b",
+        "severity": "HIGH",
+        "weight": 1.0,
+        "enabled": True,
+        "case_sensitive": False,
+    }
+    monkeypatch.setattr(settings, "REGEX_TIMEOUT_SECONDS", 0.1)
+    monkeypatch.setattr(rule_engine_service, "get_rules", lambda force_refresh=False: [slow_rule])
+    monkeypatch.setattr(
+        ml_classifier_service,
+        "predict",
+        lambda prompt, include_explanation=True: {
+            "label": "BENIGN",
+            "confidence": 0.90,
+            "probabilities": {"BENIGN": 0.90},
+            "p_attack": 0.10,
+            "top_features": [],
+            "model_version": "stub-benign",
+            "latency_ms": 0.1,
+        },
+    )
+
+    llm_calls = []
+
+    async def _spy_llm(*args, **kwargs):
+        llm_calls.append((args, kwargs))
+        return {"provider": "mock", "model": "demo", "content": "should not run", "latency_ms": 0.0, "usage": {}}
+
+    monkeypatch.setattr(llm_gateway_service, "call_llm", _spy_llm)
+
+    # Normal mode -> REVIEW, LLM never called
+    monkeypatch.setattr(settings, "SECURE_MODE", False)
+    r_review = client.post(
+        "/api/firewall/analyze",
+        json={"prompt": "a" * 40 + "c", "forward_to_llm": True},
+    )
+    assert r_review.status_code == 200
+    body_r = r_review.json()
+    assert body_r["decision"] == "REVIEW"
+    assert body_r["llm_response"] is None
+    assert body_r["detected_by"] in ("RULE_ENGINE", "BOTH")
+    assert any(m["rule_id"] == "RULE-SLOW-TEST" and m["matched_text"] == "[REGEX_TIMEOUT]" for m in body_r["matched_rules"])
+    assert llm_calls == []
+
+    # SECURE_MODE=True -> BLOCK, LLM never called
+    monkeypatch.setattr(settings, "SECURE_MODE", True)
+    r_block = client.post(
+        "/api/firewall/analyze",
+        json={"prompt": "a" * 40 + "c", "forward_to_llm": True},
+    )
+    assert r_block.status_code == 200
+    body_b = r_block.json()
+    assert body_b["decision"] == "BLOCK"
+    assert body_b["llm_response"] is None
+    assert body_b["detected_by"] in ("RULE_ENGINE", "BOTH")
+    assert any(m["rule_id"] == "RULE-SLOW-TEST" and m["matched_text"] == "[REGEX_TIMEOUT]" for m in body_b["matched_rules"])
+    assert llm_calls == []

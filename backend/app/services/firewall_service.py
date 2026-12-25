@@ -294,7 +294,7 @@ class FirewallService:
             is_attack = False
             blocked_msg = DEFAULT_REVIEW_MESSAGE
             attack_category = _best_attack_category()
-            confidence = p_attack
+            confidence = max(rule_score, p_attack) if rule_result.get("timed_out") else p_attack
         else:
             is_attack = False
             blocked_msg = None
