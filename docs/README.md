@@ -41,6 +41,7 @@ docs/
 | [deployment.md](guides-and-operations/deployment.md) | Local development, Docker Compose, Ollama integration, backup/restore |
 | [testing.md](guides-and-operations/testing.md) | Automated `pytest` testing guide & coverage matrix |
 | [colab_train.md](guides-and-operations/colab_train.md) | Google Colab T4 GPU guide for training RoBERTa/DistilRoBERTa candidates (`backend/ml_colab/`) |
+| [TEAM_LEARNING_GUIDE.md](guides-and-operations/TEAM_LEARNING_GUIDE.md) | **Self-contained, zero-link 8-module team handbook** (Core, Layer 1, Layer 2, LIME, Continuous Learning, Backend, Frontend, Testing/Ops/Viva — shareable as a single offline file) |
 
 ---
 
@@ -83,7 +84,8 @@ Individual interim deliverable docs grouped per member folder (avoiding collisio
 
 | File | Description |
 |---|---|
-| [PROJECT_PROGRESS.md](progress-and-planning/PROJECT_PROGRESS.md) | Historical project progress report (last updated Oct 23, 2026) |
+| [COMPLETE_PROJECT_GUIDE.md](progress-and-planning/COMPLETE_PROJECT_GUIDE.md) | **Self-contained single-file engineering encyclopedia from zero (`e5d89a0`) to `a26044d`** (Sections 1–21: exact values, regexes, tables, schemas, all 32 IEEE refs, verbatim configs/deps/adapters, full `module12`/`12b` reports, core service walkthroughs, 204 test assertions, QA corpora incl. 210-row `chat_test.md`, label-noise guard audit, ethics/publication framing, unverified matrix, all 12 `multiturn_eval` scenarios, all 6 verbatim audit/QA reports, viva prep pack & slide-by-slide deck script — zero outbound doc links) |
+| [PROJECT_PROGRESS.md](progress-and-planning/PROJECT_PROGRESS.md) | Historical project progress report (last updated Oct 23, 2026 — superseded by guide above) |
 | [PROJECT_STATUS_CHECKLIST.md](progress-and-planning/PROJECT_STATUS_CHECKLIST.md) | Area-by-area completion checklist (snapshot `c7a74d3`) |
 | [PENDING_WORK_BY_PRIORITY.md](progress-and-planning/PENDING_WORK_BY_PRIORITY.md) | Prioritized pending work backlog P0–P4 (snapshot `5017ce9`) |
 
@@ -100,6 +102,7 @@ Individual interim deliverable docs grouped per member folder (avoiding collisio
 | [batch3_report.md](audits-and-qa/batch3_report.md) | Batch 3 responsive UI, auth-aware chrome, LRU limiter & redaction report (`8e14f21`) |
 | [chat_test.md](audits-and-qa/chat_test.md) | Ordinary chat firewall test report (120 singles + 10×8 conversations + 10 controls) |
 | [prepush_report.md](audits-and-qa/prepush_report.md) | Pre-push verification report including headless Chromium QA |
+| [project_answers.md](audits-and-qa/project_answers.md) | Independent 73-question code, data, security & evaluation audit (`2026-12-26`, read-only verification @ `a26044d`) |
 | [assets/](audits-and-qa/assets/) | Companion QA artifacts: `batch2_eval_prompts.json`, `module15_sanity_set.csv`, `batch3_shots/`, `browser_qa/` |
 
 ---
